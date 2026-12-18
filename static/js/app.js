@@ -1,0 +1,856 @@
+import { AvignaVault, uid } from './crypto.js';
+import { generateAIResponse } from './gemini.js';
+import { escapeHtml } from './markdown.js';
+import { JarvisVoiceEngine } from './voice.js';
+
+import { renderDashboard } from './views/dashboard.js';
+import { renderChat } from './views/chat.js';
+import { renderVoiceView, drawWaveform } from './views/voiceView.js';
+import { renderMemoryView } from './views/memoryView.js';
+import { renderStudyView } from './views/studyView.js';
+import { renderCodingView } from './views/codingView.js';
+import { renderProductivityView } from './views/productivityView.js';
+import { renderSettingsView } from './views/settingsView.js';
+
+const vault = new AvignaVault();
+
+const VIEW_META = {
+  dashboard: { title: 'Command Center', sub: 'Your Personal AI. Your Intelligence. Your Universe.' },
+  chat: { title: 'AI Chatbot', sub: 'Multi-session encrypted neural conversations' },
+  voice: { title: 'JARVIS Voice', sub: 'Multilingual Speech-to-Text & Voice Synthesis (EN / TE / HI)' },
+  memory: { title: 'Personal AI Memory', sub: 'Transparent, optional, AES-256-GCM encrypted context' },
+  study: { title: 'AI Study Studio', sub: 'Notes, Explanations, Python Debug, Quizzes & Flashcards' },
+  coding: { title: 'AI Coding Lab', sub: 'Python, JS, HTML, CSS, Java, C, C++ — Manual Approval Guard' },
+  productivity: { title: 'Smart Productivity', sub: 'Encrypted tasks, priorities & schedule reminders' },
+  settings: { title: 'Settings & Vault', sub: 'Zero-Knowledge AES-256-GCM Encryption & Gemini Config' },
+};
+
+const state = {
+  currentView: 'dashboard',
+  settings: {
+    userName: 'Commander',
+    theme: 'dark',
+    apiKey: '',
+    model: 'gemini-3.5-flash-lite',
+    memoryEnabled: true,
+    autoLockMinutes: 15,
+  },
+  conversations: [],
+  chatMessages: {},
+  memories: [],
+  tasks: [],
+  reminders: [],
+  studyNotes: [],
+  flashcards: [],
+  codeSnippets: [],
+  ui: {
+    activeChatId: null,
+    chatSearch: '',
+    chatLoading: false,
+    chatError: '',
+    voiceState: 'idle',
+    voiceInterim: '',
+    voiceLogs: [],
+    studyTab: 'explain',
+    studyLevel: 'beginner',
+    studyPrompt: '',
+    studyOutput: '',
+    studyLoading: false,
+    studyQuiz: null,
+    studyQuizAnswers: {},
+    studyQuizSubmitted: false,
+    codingLang: 'Python',
+    codingAction: 'generate',
+    codingPrompt: '',
+    codingInput: '',
+    codingOutput: '',
+    codingLoading: false,
+    codingPreviewApproved: false,
+    taskFilter: 'all',
+    taskSearch: '',
+  },
+};
+
+let autoLockTimer = null;
+
+function toast(message) {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function copyText(text) {
+  navigator.clipboard?.writeText(text).then(
+    () => toast('Copied to clipboard.'),
+    () => toast('Clipboard unavailable.')
+  );
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+}
+
+function updateEngineBadge() {
+  const pill = document.getElementById('engine-status-pill');
+  const txt = document.getElementById('engine-status-text');
+  if (!pill || !txt) return;
+  if (state.settings.apiKey) {
+    pill.classList.add('gemini-live');
+    txt.textContent = `Gemini (${state.settings.model || 'gemini-3.5-flash-lite'})`;
+  } else {
+    pill.classList.remove('gemini-live');
+    txt.textContent = 'Local Neural Mode';
+  }
+}
+
+function resetAutoLockTimer() {
+  if (autoLockTimer) clearTimeout(autoLockTimer);
+  const mins = Number(state.settings.autoLockMinutes ?? 15);
+  if (mins > 0 && vault.isUnlocked()) {
+    autoLockTimer = setTimeout(() => {
+      actions.lockVault();
+      toast('Vault auto-locked due to inactivity.');
+    }, mins * 60 * 1000);
+  }
+}
+
+const voice = new JarvisVoiceEngine({
+  onStateChange(next) {
+    state.ui.voiceState = next;
+    const orb = document.getElementById('jarvis-main-orb');
+    if (orb) orb.setAttribute('data-state', next);
+    if (state.currentView === 'voice') renderCurrentView();
+  },
+  onInterim(text) {
+    state.ui.voiceInterim = text;
+    const el = document.getElementById('voice-interim-text');
+    if (el) el.textContent = text;
+  },
+  onTranscript(text) {
+    if (state.ui.dictatingToChat) {
+      state.ui.dictatingToChat = false;
+      voice.stopListening();
+      const box = document.getElementById('chat-input-box');
+      if (box) box.value = text;
+      return;
+    }
+    actions.handleVoicePrompt(text);
+  },
+  onError(msg) {
+    toast(msg);
+    state.ui.voiceInterim = msg;
+    if (state.currentView === 'voice') renderCurrentView();
+  },
+  onAudioLevel(data) {
+    drawWaveform(document.getElementById('voice-waveform'), data);
+  },
+});
+
+async function hydrateEncryptedState() {
+  const [settingsRecs, convos, memories, tasks, reminders, studyNotes, flashcards, snippets] =
+    await Promise.all([
+      vault.loadCollection('settings'),
+      vault.loadCollection('conversations'),
+      vault.loadCollection('memories'),
+      vault.loadCollection('tasks'),
+      vault.loadCollection('reminders'),
+      vault.loadCollection('study_notes'),
+      vault.loadCollection('flashcards'),
+      vault.loadCollection('code_snippets'),
+    ]);
+
+  const profileRec = settingsRecs.find((r) => r.id === 'settings_profile');
+  if (profileRec) {
+    state.settings = { ...state.settings, ...profileRec.data };
+    if (state.settings.model === 'gemini-2.5-flash' || state.settings.model === 'gemini-2.0-flash') {
+      state.settings.model = 'gemini-3.5-flash-lite';
+      await vault.saveRecord('settings', 'settings_profile', state.settings);
+    }
+  }
+  state.conversations = convos;
+  state.memories = memories;
+  state.tasks = tasks;
+  state.reminders = reminders;
+  state.studyNotes = studyNotes;
+  state.flashcards = flashcards;
+  state.codeSnippets = snippets;
+
+  if (convos.length > 0) {
+    state.ui.activeChatId = convos[0].id;
+    await loadMessagesForConversation(convos[0].id);
+  } else {
+    await actions.createConversation('Welcome to AVIGNA');
+  }
+
+  applyTheme(state.settings.theme);
+  updateEngineBadge();
+  resetAutoLockTimer();
+}
+
+async function loadMessagesForConversation(convId) {
+  if (!convId) return;
+  const msgs = await vault.loadCollection('messages', convId);
+  state.chatMessages[convId] = msgs;
+}
+
+function renderCurrentView() {
+  const meta = VIEW_META[state.currentView] || VIEW_META.dashboard;
+  document.getElementById('view-title').textContent = meta.title;
+  document.getElementById('view-subtitle').textContent = meta.sub;
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === state.currentView);
+  });
+
+  document.querySelectorAll('.view').forEach((sec) => {
+    sec.classList.toggle('active', sec.id === `view-${state.currentView}`);
+  });
+
+  const container = document.getElementById(`view-${state.currentView}`);
+  if (!container) return;
+
+  const ctx = { state, actions, vault, voice };
+  switch (state.currentView) {
+    case 'dashboard': renderDashboard(container, ctx); break;
+    case 'chat': renderChat(container, ctx); break;
+    case 'voice': renderVoiceView(container, ctx); break;
+    case 'memory': renderMemoryView(container, ctx); break;
+    case 'study': renderStudyView(container, ctx); break;
+    case 'coding': renderCodingView(container, ctx); break;
+    case 'productivity': renderProductivityView(container, ctx); break;
+    case 'settings': renderSettingsView(container, ctx); break;
+  }
+}
+
+const actions = {
+  toast,
+  copyText,
+  renderCurrentView,
+
+  navigate(viewName) {
+    if (!VIEW_META[viewName]) return;
+    state.currentView = viewName;
+    document.getElementById('sidebar')?.classList.remove('open');
+    renderCurrentView();
+  },
+
+  speakText(text) {
+    voice.speak(text);
+  },
+
+  dictateIntoChat() {
+    state.ui.dictatingToChat = true;
+    voice.startListening({ wakeMode: false });
+    toast('Listening for chat dictation...');
+  },
+
+  async updateSettings(patch) {
+    state.settings = { ...state.settings, ...patch };
+    await vault.saveRecord('settings', 'settings_profile', state.settings);
+    applyTheme(state.settings.theme);
+    updateEngineBadge();
+    resetAutoLockTimer();
+    renderCurrentView();
+  },
+
+  async createConversation(title = 'New Encrypted Chat') {
+    const id = uid('chat');
+    const now = new Date().toISOString();
+    const recData = { title };
+    await vault.saveRecord('conversations', id, recData, null, now);
+    state.conversations.unshift({ id, collection: 'conversations', createdAt: now, updatedAt: now, data: recData });
+    state.chatMessages[id] = [];
+    state.ui.activeChatId = id;
+    if (state.currentView === 'chat') renderCurrentView();
+    return id;
+  },
+
+  async selectConversation(id) {
+    state.ui.activeChatId = id;
+    state.ui.chatError = '';
+    if (!state.chatMessages[id]) {
+      await loadMessagesForConversation(id);
+    }
+    if (state.currentView === 'chat') renderCurrentView();
+  },
+
+  async renameConversation(id, newTitle) {
+    const conv = state.conversations.find((c) => c.id === id);
+    if (!conv) return;
+    conv.data.title = newTitle;
+    conv.updatedAt = new Date().toISOString();
+    await vault.saveRecord('conversations', id, conv.data, null, conv.createdAt);
+    renderCurrentView();
+  },
+
+  async deleteConversation(id) {
+    await vault.deleteRecord(id);
+    state.conversations = state.conversations.filter((c) => c.id !== id);
+    delete state.chatMessages[id];
+    if (state.ui.activeChatId === id) {
+      if (state.conversations.length > 0) {
+        await actions.selectConversation(state.conversations[0].id);
+      } else {
+        await actions.createConversation();
+      }
+    }
+    renderCurrentView();
+  },
+
+  async quickAskFromDashboard(prompt) {
+    const id = await actions.createConversation(prompt.slice(0, 36));
+    state.ui.activeChatId = id;
+    actions.navigate('chat');
+    await actions.sendChatMessage(prompt);
+  },
+
+  async sendChatMessage(text) {
+    let chatId = state.ui.activeChatId;
+    if (!chatId) chatId = await actions.createConversation(text.slice(0, 36));
+
+    const conv = state.conversations.find((c) => c.id === chatId);
+    if (conv && (conv.data.title === 'New Encrypted Chat' || conv.data.title === 'Welcome to AVIGNA')) {
+      conv.data.title = text.slice(0, 40);
+      await vault.saveRecord('conversations', chatId, conv.data, null, conv.createdAt);
+    }
+
+    // Auto-extract memory if user explicitly asks to remember something
+    const remMatch = text.match(/remember\s+(?:that\s+)?(.+)/i);
+    if (remMatch && state.settings.memoryEnabled !== false) {
+      await actions.saveMemory('fact', remMatch[1].trim(), true);
+    }
+
+    const userMsg = { role: 'user', content: text };
+    const msgId = uid('msg');
+    const now = new Date().toISOString();
+    await vault.saveRecord('messages', msgId, userMsg, chatId, now);
+    state.chatMessages[chatId] = state.chatMessages[chatId] || [];
+    state.chatMessages[chatId].push({ id: msgId, data: userMsg, createdAt: now });
+
+    state.ui.chatLoading = true;
+    state.ui.chatError = '';
+    renderCurrentView();
+
+    try {
+      const history = state.chatMessages[chatId].map((m) => m.data);
+      const reply = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        model: state.settings.model,
+        messages: history,
+        userName: state.settings.userName,
+        memories: state.memories,
+        memoryEnabled: state.settings.memoryEnabled !== false,
+      });
+
+      const botMsg = { role: 'assistant', content: reply.text };
+      const botId = uid('msg');
+      const botNow = new Date().toISOString();
+      await vault.saveRecord('messages', botId, botMsg, chatId, botNow);
+      state.chatMessages[chatId].push({ id: botId, data: botMsg, createdAt: botNow });
+    } catch (err) {
+      state.ui.chatError = err.message || 'Failed to generate AI response.';
+    } finally {
+      state.ui.chatLoading = false;
+      renderCurrentView();
+    }
+  },
+
+  async regenerateLastResponse() {
+    const chatId = state.ui.activeChatId;
+    const msgs = state.chatMessages[chatId] || [];
+    if (msgs.length < 2) return;
+    const last = msgs[msgs.length - 1];
+    if (last.data.role === 'assistant') {
+      await vault.deleteRecord(last.id);
+      msgs.pop();
+    }
+    const lastUser = msgs[msgs.length - 1];
+    if (!lastUser) return;
+
+    state.ui.chatLoading = true;
+    state.ui.chatError = '';
+    renderCurrentView();
+
+    try {
+      const reply = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        model: state.settings.model,
+        messages: msgs.map((m) => m.data),
+        userName: state.settings.userName,
+        memories: state.memories,
+        memoryEnabled: state.settings.memoryEnabled !== false,
+      });
+      const botMsg = { role: 'assistant', content: reply.text };
+      const botId = uid('msg');
+      await vault.saveRecord('messages', botId, botMsg, chatId);
+      msgs.push({ id: botId, data: botMsg });
+    } catch (err) {
+      state.ui.chatError = err.message;
+    } finally {
+      state.ui.chatLoading = false;
+      renderCurrentView();
+    }
+  },
+
+  async handleVoicePrompt(promptText) {
+    state.ui.voiceLogs.push({ role: 'user', content: promptText });
+    voice.setState('thinking');
+    if (state.currentView === 'voice') renderCurrentView();
+
+    try {
+      const res = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        model: state.settings.model || 'gemini-3.5-flash-lite',
+        messages: state.ui.voiceLogs.slice(-8),
+        userName: state.settings.userName,
+        memories: state.memories,
+        memoryEnabled: state.settings.memoryEnabled !== false,
+        modePrompt: `Respond concisely and naturally as JARVIS voice assistant. Language code requested: ${voice.lang}.`,
+      });
+      state.ui.voiceLogs.push({ role: 'assistant', content: res.text });
+      voice.speak(res.text);
+    } catch (err) {
+      const errMsg = err.message || 'Voice request failed.';
+      state.ui.voiceLogs.push({ role: 'assistant', content: `**Error:** ${errMsg}` });
+      toast(errMsg);
+      voice.setState('idle');
+    }
+    if (state.currentView === 'voice') renderCurrentView();
+  },
+
+  async saveMemory(category, content, silent = false) {
+    const id = uid('mem');
+    const now = new Date().toISOString();
+    const data = { category, content };
+    await vault.saveRecord('memories', id, data, null, now);
+    state.memories.unshift({ id, data, createdAt: now, updatedAt: now });
+    toast(silent ? `Saved to encrypted memory: "${content.slice(0, 32)}..."` : 'Memory encrypted & saved.');
+    if (!silent) renderCurrentView();
+  },
+
+  async updateMemory(id, category, content) {
+    const m = state.memories.find((item) => item.id === id);
+    if (!m) return;
+    m.data = { category, content };
+    m.updatedAt = new Date().toISOString();
+    await vault.saveRecord('memories', id, m.data, null, m.createdAt);
+    toast('Memory updated.');
+    renderCurrentView();
+  },
+
+  async deleteMemory(id) {
+    await vault.deleteRecord(id);
+    state.memories = state.memories.filter((m) => m.id !== id);
+    toast('Memory deleted.');
+    renderCurrentView();
+  },
+
+  async runStudyTool(tab, level, prompt) {
+    state.ui.studyLoading = true;
+    state.ui.studyOutput = '';
+    state.ui.studyQuiz = null;
+    state.ui.studyQuizSubmitted = false;
+    state.ui.studyQuizAnswers = {};
+    renderCurrentView();
+
+    try {
+      if (tab === 'quiz') {
+        const res = await generateAIResponse({
+          apiKey: state.settings.apiKey,
+          model: state.settings.model,
+          messages: [
+            {
+              role: 'user',
+              content: `Generate a 3-question multiple choice quiz on "${prompt}" at ${level} difficulty. Return ONLY valid JSON with shape: {"title":"...","questions":[{"q":"...","options":["...","...","...","..."],"answer":0,"explanation":"..."}]}`,
+            },
+          ],
+          userName: state.settings.userName,
+          taskType: 'study-quiz',
+          meta: { topic: prompt, level },
+        });
+        const jsonStr = res.text.replace(/```json|```/g, '').trim();
+        state.ui.studyQuiz = JSON.parse(jsonStr);
+      } else if (tab === 'flashcards') {
+        const res = await generateAIResponse({
+          apiKey: state.settings.apiKey,
+          model: state.settings.model,
+          messages: [
+            {
+              role: 'user',
+              content: `Create 4 concise study flashcards for "${prompt}" at ${level} level. Return ONLY valid JSON array: [{"front":"...","back":"..."}]`,
+            },
+          ],
+          userName: state.settings.userName,
+          taskType: 'study-flashcards',
+          meta: { topic: prompt, level },
+        });
+        const jsonStr = res.text.replace(/```json|```/g, '').trim();
+        const cards = JSON.parse(jsonStr);
+        for (const c of cards) {
+          const id = uid('card');
+          const now = new Date().toISOString();
+          await vault.saveRecord('flashcards', id, c, null, now);
+          state.flashcards.unshift({ id, data: c, createdAt: now, updatedAt: now });
+        }
+        toast(`Saved ${cards.length} encrypted flashcards!`);
+      } else {
+        const modeMap = {
+          explain: 'Explain this concept clearly using analogies and structured sections.',
+          notes: 'Generate crisp study notes and a bullet-point summary.',
+          python: 'Explain this Python program line-by-line, trace outputs, and debug any issues.',
+          math: 'Solve this mathematics problem step-by-step with clear verification.',
+          exam: 'Create an exam preparation guide with key formulas/points and 3 practice questions.',
+        };
+        const res = await generateAIResponse({
+          apiKey: state.settings.apiKey,
+          model: state.settings.model,
+          messages: [{ role: 'user', content: prompt }],
+          userName: state.settings.userName,
+          modePrompt: `Study Mode: ${level.toUpperCase()}. ${modeMap[tab] || ''}`,
+          taskType: 'study',
+          meta: { studyMode: tab, level },
+        });
+        state.ui.studyOutput = res.text;
+      }
+    } catch (err) {
+      toast(`Study Studio error: ${err.message}`);
+    } finally {
+      state.ui.studyLoading = false;
+      renderCurrentView();
+    }
+  },
+
+  async saveStudyNote(title, level, content) {
+    const id = uid('note');
+    const now = new Date().toISOString();
+    const data = { title, level, content };
+    await vault.saveRecord('study_notes', id, data, null, now);
+    state.studyNotes.unshift({ id, data, createdAt: now, updatedAt: now });
+    toast('Study note encrypted & saved.');
+    renderCurrentView();
+  },
+
+  async deleteStudyNote(id) {
+    await vault.deleteRecord(id);
+    state.studyNotes = state.studyNotes.filter((n) => n.id !== id);
+    renderCurrentView();
+  },
+
+  async deleteFlashcard(id) {
+    await vault.deleteRecord(id);
+    state.flashcards = state.flashcards.filter((c) => c.id !== id);
+    renderCurrentView();
+  },
+
+  async runCodingAssistant(language, action, promptText, codeText) {
+    state.ui.codingLoading = true;
+    state.ui.codingOutput = '';
+    renderCurrentView();
+
+    const instructionMap = {
+      generate: `Generate clean, production-quality ${language} code for the request, with example output.`,
+      explain: `Explain the following ${language} code line-by-line clearly.`,
+      debug: `Identify all syntax, runtime, and logical errors in this ${language} code and provide a corrected version.`,
+      improve: `Suggest performance, readability, and security improvements for this ${language} code.`,
+      output: `Trace execution and show exact example inputs and expected outputs for this ${language} code.`,
+      concept: `Explain this ${language} programming concept clearly with a runnable-style example.`,
+    };
+
+    const combined = `${promptText ? `Task: ${promptText}\n` : ''}${codeText ? `\nCode:\n\`\`\`\n${codeText}\n\`\`\`` : ''}`;
+
+    try {
+      const res = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        model: state.settings.model,
+        messages: [{ role: 'user', content: combined || `Demonstrate a best-practice ${language} example.` }],
+        userName: state.settings.userName,
+        modePrompt: `You are AVIGNA Coding Lab (${language}). ${instructionMap[action] || ''}`,
+        taskType: 'coding',
+        meta: { language, action },
+      });
+      state.ui.codingOutput = res.text;
+    } catch (err) {
+      toast(`Coding Lab error: ${err.message}`);
+    } finally {
+      state.ui.codingLoading = false;
+      renderCurrentView();
+    }
+  },
+
+  async saveCodeSnippet(title, language, code) {
+    const id = uid('code');
+    const now = new Date().toISOString();
+    const data = { title, language, code };
+    await vault.saveRecord('code_snippets', id, data, null, now);
+    state.codeSnippets.unshift({ id, data, createdAt: now, updatedAt: now });
+    toast('Code snippet encrypted & saved.');
+    renderCurrentView();
+  },
+
+  async deleteCodeSnippet(id) {
+    await vault.deleteRecord(id);
+    state.codeSnippets = state.codeSnippets.filter((s) => s.id !== id);
+    renderCurrentView();
+  },
+
+  async createTask({ title, category, priority, dueDate }) {
+    const id = uid('task');
+    const now = new Date().toISOString();
+    const data = { title, category, priority, dueDate, status: 'todo' };
+    await vault.saveRecord('tasks', id, data, null, now);
+    state.tasks.unshift({ id, data, createdAt: now, updatedAt: now });
+    toast('Task encrypted & created.');
+    renderCurrentView();
+  },
+
+  async updateTask(id, nextData) {
+    const t = state.tasks.find((item) => item.id === id);
+    if (!t) return;
+    t.data = nextData;
+    t.updatedAt = new Date().toISOString();
+    await vault.saveRecord('tasks', id, t.data, null, t.createdAt);
+    renderCurrentView();
+  },
+
+  async toggleTaskDone(id) {
+    const t = state.tasks.find((item) => item.id === id);
+    if (!t) return;
+    t.data.status = t.data.status === 'done' ? 'todo' : 'done';
+    t.updatedAt = new Date().toISOString();
+    await vault.saveRecord('tasks', id, t.data, null, t.createdAt);
+    renderCurrentView();
+  },
+
+  async deleteTask(id) {
+    await vault.deleteRecord(id);
+    state.tasks = state.tasks.filter((t) => t.id !== id);
+    renderCurrentView();
+  },
+
+  async createReminder(title, dueAt) {
+    const id = uid('rem');
+    const now = new Date().toISOString();
+    const data = { title, dueAt, dismissed: false };
+    await vault.saveRecord('reminders', id, data, null, now);
+    state.reminders.unshift({ id, data, createdAt: now, updatedAt: now });
+    toast('Reminder scheduled & encrypted.');
+    renderCurrentView();
+  },
+
+  async dismissReminder(id) {
+    const r = state.reminders.find((item) => item.id === id);
+    if (!r) return;
+    r.data.dismissed = true;
+    await vault.saveRecord('reminders', id, r.data, null, r.createdAt);
+    renderCurrentView();
+  },
+
+  async deleteReminder(id) {
+    await vault.deleteRecord(id);
+    state.reminders = state.reminders.filter((r) => r.id !== id);
+    renderCurrentView();
+  },
+
+  lockVault() {
+    vault.lock();
+    voice.stopListening();
+    voice.stopSpeaking();
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('vault-overlay').classList.remove('hidden');
+    document.getElementById('vault-setup-view').classList.add('hidden');
+    document.getElementById('vault-loading-view').classList.add('hidden');
+    document.getElementById('vault-unlock-view').classList.remove('hidden');
+    const passInput = document.getElementById('unlock-pass');
+    if (passInput) {
+      passInput.value = '';
+      passInput.focus();
+    }
+  },
+
+  async openEncryptionInspector() {
+    const { records } = await vault.loadRawRecords();
+    const sample = records.slice(0, 6);
+    const body = document.getElementById('modal-body');
+    document.getElementById('modal-title').textContent = 'AES-256-GCM Live Ciphertext Inspector';
+    body.innerHTML = `
+      <p style="font-size:0.86rem;color:var(--text-secondary);margin-top:0;">
+        Every record in <code>avigna.db</code> is encrypted client-side with <strong>AES-256-GCM</strong> using PBKDF2-SHA256 (210,000 iterations).
+        Total encrypted records: <strong>${records.length}</strong> | Key Fingerprint: <code>${escapeHtml(vault.fingerprint)}</code>
+      </p>
+      <div class="item-list">
+        ${sample
+          .map(
+            (r) => `
+          <div class="list-row" style="flex-direction:column;align-items:flex-start;">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span class="badge badge-cyan">${escapeHtml(r.collection)}</span>
+              <code style="font-size:0.75rem;">${escapeHtml(r.id)}</code>
+            </div>
+            <small style="font-family:var(--font-mono);color:var(--text-muted);word-break:break-all;margin-top:4px;">
+              iv: ${escapeHtml(r.iv)}<br/>
+              ct: ${escapeHtml(r.ct.slice(0, 96))}...
+            </small>
+          </div>`
+          )
+          .join('')}
+      </div>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+  },
+};
+
+async function enterWorkspace() {
+  await hydrateEncryptedState();
+  document.getElementById('vault-overlay').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+  renderCurrentView();
+}
+
+function checkDueReminders() {
+  if (!vault.isUnlocked()) return;
+  const now = Date.now();
+  const due = state.reminders.find(
+    (r) => !r.data.dismissed && r.data.dueAt && new Date(r.data.dueAt).getTime() <= now
+  );
+  const banner = document.getElementById('reminder-banner');
+  if (due && banner) {
+    document.getElementById('reminder-banner-text').textContent = `Reminder Due: ${due.data.title}`;
+    banner.dataset.remId = due.id;
+    banner.classList.remove('hidden');
+  } else if (banner) {
+    banner.classList.add('hidden');
+  }
+}
+
+async function boot() {
+  // Navigation & Global Chrome
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => actions.navigate(btn.dataset.view));
+  });
+
+  document.getElementById('sidebar-open-btn')?.addEventListener('click', () => {
+    document.getElementById('sidebar')?.classList.add('open');
+  });
+  document.getElementById('sidebar-close-btn')?.addEventListener('click', () => {
+    document.getElementById('sidebar')?.classList.remove('open');
+  });
+
+  document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
+    const next = state.settings.theme === 'light' ? 'dark' : 'light';
+    actions.updateSettings({ theme: next });
+  });
+
+  document.getElementById('lock-vault-btn')?.addEventListener('click', () => actions.lockVault());
+  document.getElementById('topbar-voice-btn')?.addEventListener('click', () => actions.navigate('voice'));
+  document.getElementById('encryption-shield-btn')?.addEventListener('click', () => actions.openEncryptionInspector());
+
+  document.getElementById('modal-close-btn')?.addEventListener('click', () => {
+    document.getElementById('modal-backdrop').classList.add('hidden');
+  });
+
+  document.getElementById('reminder-banner-dismiss')?.addEventListener('click', () => {
+    const id = document.getElementById('reminder-banner')?.dataset?.remId;
+    if (id) actions.dismissReminder(id);
+    document.getElementById('reminder-banner')?.classList.add('hidden');
+  });
+
+  // Global Copy Code delegate
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.copy-code-btn');
+    if (!btn) return;
+    try {
+      const code = decodeURIComponent(escape(atob(btn.dataset.codeB64)));
+      copyText(code);
+    } catch {}
+  });
+
+  // Activity tracking for auto-lock
+  ['click', 'keydown'].forEach((evt) => {
+    window.addEventListener(evt, () => resetAutoLockTimer(), { passive: true });
+  });
+
+  setInterval(checkDueReminders, 15000);
+
+  // Vault Setup & Unlock Handlers
+  const setupForm = document.getElementById('vault-setup-form');
+  const setupErr = document.getElementById('vault-setup-error');
+  setupForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setupErr.classList.add('hidden');
+    const name = document.getElementById('setup-name').value.trim() || 'Commander';
+    const p1 = document.getElementById('setup-pass').value;
+    const p2 = document.getElementById('setup-pass-confirm').value;
+    if (p1 !== p2) {
+      setupErr.textContent = 'Passphrases do not match.';
+      setupErr.classList.remove('hidden');
+      return;
+    }
+    try {
+      await vault.initialize(p1);
+      await vault.saveRecord('settings', 'settings_profile', { ...state.settings, userName: name });
+      await enterWorkspace();
+    } catch (err) {
+      setupErr.textContent = err.message;
+      setupErr.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('vault-quick-demo-btn')?.addEventListener('click', async () => {
+    const randomPass = uid('avigna_session');
+    await vault.initialize(randomPass);
+    await vault.saveRecord('settings', 'settings_profile', { ...state.settings, userName: 'Commander' });
+    await enterWorkspace();
+    toast('Encrypted vault initialized! You can set a custom passphrase anytime in Settings.');
+  });
+
+  const unlockForm = document.getElementById('vault-unlock-form');
+  const unlockErr = document.getElementById('vault-unlock-error');
+  unlockForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    unlockErr.classList.add('hidden');
+    const pass = document.getElementById('unlock-pass').value;
+    try {
+      await vault.unlock(pass);
+      await enterWorkspace();
+    } catch (err) {
+      unlockErr.textContent = err.message;
+      unlockErr.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('vault-reset-prompt-btn')?.addEventListener('click', async () => {
+    if (confirm('Resetting wipes all encrypted data so you can create a new vault. Proceed?')) {
+      await vault.resetVault();
+      location.reload();
+    }
+  });
+
+  // Register PWA service worker for mobile app installation
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // Check secure context (Web Crypto AES-256-GCM requires HTTPS or localhost/127.0.0.1)
+  if (!window.crypto?.subtle) {
+    document.getElementById('vault-loading-view').innerHTML =
+      `<p class="form-error">Web Crypto AES-256-GCM requires a secure context (<strong>https://</strong> or <strong>http://127.0.0.1</strong>). If accessing from mobile over Wi-Fi, launch AVIGNA with <code>--lan --https</code> and open the <code>https://</code> URL.</p>`;
+    return;
+  }
+
+  // Check initial vault state
+  try {
+    const status = await vault.getStatus();
+    document.getElementById('vault-loading-view').classList.add('hidden');
+    if (status.initialized) {
+      document.getElementById('vault-unlock-view').classList.remove('hidden');
+    } else {
+      document.getElementById('vault-setup-view').classList.remove('hidden');
+    }
+  } catch (err) {
+    document.getElementById('vault-loading-view').innerHTML = `<p class="form-error">Could not reach AVIGNA server: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+boot();

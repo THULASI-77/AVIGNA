@@ -1,0 +1,16 @@
+# Local databases, TLS certs, and user state (never commit)
+avigna.db
+avigna.db-shm
+avigna.db-wal
+*.pem
+
+# Desktop / PyInstaller build artifacts
+build/
+dist/
+app/
+*.spec
+webview_storage/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
