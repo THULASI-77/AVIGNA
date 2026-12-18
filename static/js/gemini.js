@@ -155,7 +155,7 @@ export async function generateAIResponse({
   if (!isOpenAI && cleanGeminiKey) {
     const contents = messages.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
+      parts: Array.isArray(m.parts) ? m.parts : [{ text: m.content }],
     }));
     const generationConfig = { temperature: 0.7, maxOutputTokens: 2048 };
 

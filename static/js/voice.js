@@ -1,14 +1,17 @@
 /**
  * AVIGNA JARVIS-Style Voice Engine
  * - Never activates the microphone without explicit user permission/click.
- * - Avoids getUserMedia conflicts with mobile SpeechRecognition hardware locks.
+ * - Uses Web Speech API (SpeechRecognition) when available.
+ * - Automatically falls back to Universal MediaRecorder audio capture if
+ *   SpeechRecognition fails with 'network'/'service-not-allowed' or is unsupported.
  * - Supports English (en-US / en-IN), Telugu (te-IN), and Hindi (hi-IN).
  */
 
 export class JarvisVoiceEngine {
-  constructor({ onStateChange, onTranscript, onInterim, onError, onAudioLevel }) {
+  constructor({ onStateChange, onTranscript, onAudioClip, onInterim, onError, onAudioLevel }) {
     this.onStateChange = onStateChange || (() => {});
     this.onTranscript = onTranscript || (() => {});
+    this.onAudioClip = onAudioClip || (() => {});
     this.onInterim = onInterim || (() => {});
     this.onError = onError || (() => {});
     this.onAudioLevel = onAudioLevel || (() => {});
@@ -18,16 +21,23 @@ export class JarvisVoiceEngine {
     this.wakeWordEnabled = false;
     this.rate = 1.0;
     this.pitch = 1.0;
-    this.state = 'idle'; // idle | listening | thinking | speaking
+    this.state = 'idle'; // idle | listening | recording | thinking | speaking
 
     this.recognition = null;
     this.listening = false;
+    this.mediaRecorder = null;
+    this.mediaStream = null;
+    this.audioChunks = [];
     this.rafId = null;
     this.speakTimer = null;
   }
 
   isSpeechRecognitionSupported() {
     return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  isMediaRecorderSupported() {
+    return Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
   }
 
   isInAppBrowser() {
@@ -40,7 +50,7 @@ export class JarvisVoiceEngine {
 
   setState(nextState) {
     this.state = nextState;
-    if (nextState === 'listening' || nextState === 'speaking') {
+    if (nextState === 'listening' || nextState === 'recording' || nextState === 'speaking') {
       this.startAnimatedWaveform();
     } else {
       this.stopAnimatedWaveform();
@@ -62,7 +72,7 @@ export class JarvisVoiceEngine {
     let phase = 0;
     const data = new Uint8Array(32);
     const tick = () => {
-      if (this.state !== 'listening' && this.state !== 'speaking') {
+      if (this.state !== 'listening' && this.state !== 'recording' && this.state !== 'speaking') {
         this.rafId = null;
         return;
       }
@@ -86,6 +96,79 @@ export class JarvisVoiceEngine {
     this.onAudioLevel(null);
   }
 
+  async startAudioRecording() {
+    if (!this.isMediaRecorderSupported()) {
+      this.onError('Microphone recording is not supported in this browser. Type your command below to talk with AVIGNA!');
+      return;
+    }
+    try {
+      this.stopSpeaking();
+      this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+      const recorder = mimeType
+        ? new MediaRecorder(this.mediaStream, { mimeType })
+        : new MediaRecorder(this.mediaStream);
+      this.audioChunks = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) this.audioChunks.push(e.data);
+      };
+      recorder.onstop = async () => {
+        const finalMime = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(this.audioChunks, { type: finalMime });
+        this.cleanupMediaStream();
+        if (blob.size < 400) {
+          this.setState('idle');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = String(reader.result || '');
+          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+          if (base64) {
+            this.onAudioClip({ base64, mimeType: finalMime.split(';')[0] });
+          } else {
+            this.setState('idle');
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+      this.mediaRecorder = recorder;
+      recorder.start();
+      this.setState('recording');
+      this.onInterim('Recording voice clip... Speak now, then tap "Stop" to send.');
+    } catch (err) {
+      this.cleanupMediaStream();
+      this.setState('idle');
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        this.onError('Microphone permission denied. Allow mic access in your browser site settings or type below.');
+      } else if (err.name === 'NotFoundError') {
+        this.onError('No microphone found on this device. Type your command below to talk with AVIGNA!');
+      } else {
+        this.onError(`Could not access microphone (${err.message}). Type your command below.`);
+      }
+    }
+  }
+
+  stopAudioRecording() {
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      try { this.mediaRecorder.stop(); } catch {}
+    } else {
+      this.cleanupMediaStream();
+    }
+  }
+
+  cleanupMediaStream() {
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach((t) => t.stop());
+      this.mediaStream = null;
+    }
+    this.mediaRecorder = null;
+  }
+
   async startListening({ wakeMode = false } = {}) {
     if (!window.isSecureContext) {
       this.onError('Voice microphone requires HTTPS or localhost. Open AVIGNA over https://.');
@@ -97,8 +180,9 @@ export class JarvisVoiceEngine {
       return;
     }
 
+    // If Web Speech API is not supported, automatically use Universal MediaRecorder fallback
     if (!this.isSpeechRecognitionSupported()) {
-      this.onError('Voice mic is supported in Chrome, Edge, or Safari. You can still type a command below and AVIGNA will speak back!');
+      await this.startAudioRecording();
       return;
     }
 
@@ -114,12 +198,16 @@ export class JarvisVoiceEngine {
     rec.continuous = wakeMode;
     rec.maxAlternatives = 1;
 
+    let gotResult = false;
+    let fallbackTriggered = false;
+
     rec.onstart = () => {
       this.listening = true;
       this.setState('listening');
     };
 
     rec.onresult = (event) => {
+      gotResult = true;
       let interim = '';
       let finalText = '';
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -148,16 +236,27 @@ export class JarvisVoiceEngine {
 
     rec.onerror = (event) => {
       this.listening = false;
-      this.setState('idle');
       const err = event.error;
-      if (err === 'not-allowed' || err === 'service-not-allowed') {
-        this.onError('Microphone permission blocked. Allow mic access in browser site settings (lock icon) or open in Chrome/Safari.');
+      if (err === 'network' || err === 'service-not-allowed') {
+        // Automatic fallback to universal MediaRecorder when browser Speech service is blocked (Edge/Brave/WebView)
+        if (!gotResult && !fallbackTriggered && this.isMediaRecorderSupported()) {
+          fallbackTriggered = true;
+          this.wakeWordEnabled = false;
+          this.startAudioRecording();
+          return;
+        }
+        this.setState('idle');
+        this.onError('Browser speech service blocked. Use the text box below or allow Microphone for audio clip mode.');
+        return;
+      }
+
+      this.setState('idle');
+      if (err === 'not-allowed') {
+        this.onError('Microphone permission blocked. Click the lock/mic icon in the address bar to allow Microphone.');
       } else if (err === 'audio-capture') {
-        this.onError('No microphone detected or another app is currently using it.');
-      } else if (err === 'network') {
-        this.onError('Browser speech service needs Google Chrome / Edge online access (or disable Brave Shields / ad-blocker for speech). You can also type below!');
+        this.onError('No microphone detected or another app is using it.');
       } else if (err === 'language-not-supported') {
-        this.onError(`Selected voice language (${this.lang}) is not supported on this device. Switch to English (US/IN).`);
+        this.onError(`Language (${this.lang}) not installed for speech input. Switching to Universal Audio or try English.`);
       } else if (err === 'no-speech') {
         this.onInterim('No speech detected. Tap "Start Listening" and speak clearly.');
       } else if (err !== 'aborted') {
@@ -167,6 +266,7 @@ export class JarvisVoiceEngine {
 
     rec.onend = () => {
       this.listening = false;
+      if (fallbackTriggered) return;
       if (this.wakeWordEnabled && wakeMode) {
         setTimeout(() => {
           if (this.wakeWordEnabled) this.startListening({ wakeMode: true });
@@ -182,7 +282,7 @@ export class JarvisVoiceEngine {
     } catch (err) {
       this.listening = false;
       this.setState('idle');
-      this.onError(`Could not start microphone: ${err.message}`);
+      await this.startAudioRecording();
     }
   }
 
@@ -191,6 +291,10 @@ export class JarvisVoiceEngine {
     this.listening = false;
     if (this.recognition) {
       try { this.recognition.stop(); } catch {}
+    }
+    if (this.state === 'recording') {
+      this.stopAudioRecording();
+      return;
     }
     if (this.state === 'listening') {
       this.setState('idle');

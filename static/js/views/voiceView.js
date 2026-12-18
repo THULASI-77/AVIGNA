@@ -21,6 +21,8 @@ export function renderVoiceView(container, ctx) {
             ${
               vState === 'listening'
                 ? 'Listening for your voice...'
+                : vState === 'recording'
+                ? 'Recording voice clip... Tap Stop to send'
                 : vState === 'thinking'
                 ? 'Processing neural response...'
                 : vState === 'speaking'
@@ -36,11 +38,14 @@ export function renderVoiceView(container, ctx) {
         <canvas id="voice-waveform" class="waveform-canvas" width="520" height="58"></canvas>
 
         <div class="voice-controls">
-          <button id="voice-start-btn" class="btn btn-primary" ${vState === 'listening' ? 'disabled' : ''}>
+          <button id="voice-start-btn" class="btn btn-primary" ${vState === 'listening' || vState === 'recording' ? 'disabled' : ''}>
             Start Listening
           </button>
+          <button id="voice-record-btn" class="btn btn-outline-cyan" ${vState === 'listening' || vState === 'recording' ? 'disabled' : ''} title="Universal microphone recorder (works in any browser)">
+            Record Voice Clip
+          </button>
           <button id="voice-stop-btn" class="btn btn-danger">
-            Stop
+            ${vState === 'recording' ? 'Stop & Send' : 'Stop'}
           </button>
           <button id="voice-mute-btn" class="btn ${voice.muted ? 'btn-secondary' : 'btn-ghost'}">
             ${voice.muted ? 'Unmute Voice' : 'Mute Voice'}
@@ -50,8 +55,6 @@ export function renderVoiceView(container, ctx) {
         ${
           voice.isInAppBrowser()
             ? `<div class="form-error" style="width:100%;">Opened inside an in-app browser (WhatsApp/Instagram). Tap <strong>⋮ → Open in Chrome</strong> or Safari so your microphone works.</div>`
-            : !voice.isSpeechRecognitionSupported()
-            ? `<div class="list-row" style="width:100%;justify-content:center;color:var(--amber);font-size:0.82rem;">Voice mic requires Chrome, Edge, or Safari. Use the text box on the right ("Send & Speak") to converse with spoken replies!</div>`
             : ''
         }
 
@@ -114,6 +117,11 @@ export function renderVoiceView(container, ctx) {
   container.querySelector('#voice-start-btn')?.addEventListener('click', () => {
     voice.wakeWordEnabled = false;
     voice.startListening({ wakeMode: false });
+  });
+
+  container.querySelector('#voice-record-btn')?.addEventListener('click', () => {
+    voice.wakeWordEnabled = false;
+    voice.startAudioRecording();
   });
 
   container.querySelector('#voice-stop-btn')?.addEventListener('click', () => {

@@ -147,6 +147,9 @@ const voice = new JarvisVoiceEngine({
     }
     actions.handleVoicePrompt(text);
   },
+  onAudioClip(clip) {
+    actions.handleVoiceAudio(clip);
+  },
   onError(msg) {
     toast(msg);
     state.ui.voiceInterim = msg;
@@ -427,6 +430,55 @@ const actions = {
       voice.speak(res.text);
     } catch (err) {
       const errMsg = err.message || 'Voice request failed.';
+      state.ui.voiceLogs.push({ role: 'assistant', content: `**Error:** ${errMsg}` });
+      toast(errMsg);
+      voice.setState('idle');
+    }
+    if (state.currentView === 'voice') renderCurrentView();
+  },
+
+  async handleVoiceAudio({ base64, mimeType }) {
+    if (state.ui.dictatingToChat) {
+      state.ui.dictatingToChat = false;
+    }
+    if (!state.settings.apiKey) {
+      const tip = 'Voice clip recorded, but Gemini API key is required to transcribe audio clips in this browser. Add your Gemini key in Settings & Vault, or use Chrome/type below!';
+      state.ui.voiceLogs.push({ role: 'assistant', content: tip });
+      toast(tip);
+      voice.setState('idle');
+      if (state.currentView === 'voice') renderCurrentView();
+      return;
+    }
+
+    state.ui.voiceLogs.push({ role: 'user', content: '🎤 [Voice Audio Message]' });
+    voice.setState('thinking');
+    if (state.currentView === 'voice') renderCurrentView();
+
+    try {
+      const activeGeminiModel = (state.settings.model || '').toLowerCase().startsWith('gpt-')
+        ? 'gemini-3.5-flash-lite'
+        : state.settings.model || 'gemini-3.5-flash-lite';
+      const res = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        model: activeGeminiModel,
+        messages: [
+          {
+            role: 'user',
+            parts: [
+              { text: `Listen to this voice message (language: ${voice.lang}) and respond concisely and naturally as JARVIS.` },
+              { inlineData: { mimeType, data: base64 } },
+            ],
+          },
+        ],
+        userName: state.settings.userName,
+        memories: state.memories,
+        memoryEnabled: state.settings.memoryEnabled !== false,
+        modePrompt: `Respond concisely and naturally as JARVIS voice assistant. Language code requested: ${voice.lang}.`,
+      });
+      state.ui.voiceLogs.push({ role: 'assistant', content: res.text });
+      voice.speak(res.text);
+    } catch (err) {
+      const errMsg = err.message || 'Voice audio request failed.';
       state.ui.voiceLogs.push({ role: 'assistant', content: `**Error:** ${errMsg}` });
       toast(errMsg);
       voice.setState('idle');
