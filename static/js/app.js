@@ -742,6 +742,24 @@ function checkDueReminders() {
 }
 
 async function boot() {
+  // Client-side source inspection & context-menu guard
+  document.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const k = (e.key || '').toLowerCase();
+    const isF12 = e.key === 'F12' || e.keyCode === 123;
+    const isWinDevTools = e.ctrlKey && e.shiftKey && (k === 'i' || k === 'j' || k === 'c');
+    const isMacDevTools = e.metaKey && e.altKey && (k === 'i' || k === 'j' || k === 'c');
+    const isViewSource = (e.ctrlKey || e.metaKey) && !e.shiftKey && k === 'u';
+    if (isF12 || isWinDevTools || isMacDevTools || isViewSource) {
+      e.preventDefault();
+      e.stopPropagation();
+      toast('Source inspection is disabled — © 2026 AVIGNA by Thulasi.');
+    }
+  });
+
   // Navigation & Global Chrome
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => actions.navigate(btn.dataset.view));
