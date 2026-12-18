@@ -319,7 +319,7 @@ function runLocalFallback({ prompt, userName, memories, memoryEnabled, taskType,
     }
   }
 
-  return `Hello **${userName}**! I received your prompt:\n> "${p}"\n\nI am currently operating in **Local Neural Fallback Mode** (all your data is still **AES-256-GCM encrypted**).\n\n### How to unlock full Gemini intelligence:\n1. Open **Settings & Vault** from the sidebar.\n2. Paste your **Gemini API Key** (it is encrypted locally with your vault key).\n3. Ask me anything in Chat, JARVIS Voice, Study Studio, or Coding Lab!${memHint}`;
+  return `Hello **${userName}**! I received your prompt:\n> "${p}"\n\nI am currently operating in **Local Neural Fallback Mode** (all your data is still **AES-256-GCM encrypted**).\n\n### How to unlock full Gemini & ChatGPT intelligence:\n1. Open **Settings & Vault** from the sidebar.\n2. Select your model (\`gemini-4-neon\`, \`gemini-4-hydrogen\`, \`gpt-6.3-astra\`, or \`gemini-3.5-flash-lite\`) and paste your **Gemini** or **OpenAI API Key** (encrypted locally with your vault key).\n3. Ask me anything in Chat, JARVIS Voice, Study Studio, or Coding Lab!${memHint}`;
 }
 
 function buildLocalStudyReply(mode, level, prompt) {

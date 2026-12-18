@@ -39,9 +39,9 @@ export function renderSettingsView(container, ctx) {
           <div>
             <label class="field-label" for="aiModelSelect">Active AI Model</label>
             <select id="aiModelSelect" class="glass-select">
-              <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon - Fast & Smart)</option>
-              <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen - Best for Coding)</option>
-              <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI GPT-6.3 Astra - Latest G-Series)</option>
+              <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon)</option>
+              <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen)</option>
+              <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI ChatGPT GPT-6.3 Astra)</option>
               <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Google AI Studio Free Tier)</option>
               <option value="gemini-3.5-flash" ${s.model === 'gemini-3.5-flash' ? 'selected' : ''}>gemini-3.5-flash (Balanced)</option>
               <option value="gemini-3.5-pro" ${s.model === 'gemini-3.5-pro' ? 'selected' : ''}>gemini-3.5-pro (Deep Reasoning)</option>

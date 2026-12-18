@@ -5,8 +5,12 @@ from pathlib import Path
 import win32com.client
 
 BASE_DIR = Path(__file__).resolve().parent
+DIST_EXE = BASE_DIR / "dist" / "AVIGNA.exe"
 APP_EXE = BASE_DIR / "app" / "AVIGNA.exe"
-EXE_PATH = APP_EXE if APP_EXE.is_file() else (BASE_DIR / "dist" / "AVIGNA.exe")
+if DIST_EXE.is_file() and APP_EXE.is_file():
+    EXE_PATH = DIST_EXE if DIST_EXE.stat().st_mtime >= APP_EXE.stat().st_mtime else APP_EXE
+else:
+    EXE_PATH = DIST_EXE if DIST_EXE.is_file() else APP_EXE
 ICON_PATH = BASE_DIR / "avigna.ico"
 
 shell = win32com.client.Dispatch("WScript.Shell")
