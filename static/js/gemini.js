@@ -6,9 +6,20 @@
  */
 
 export function buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt }) {
+  const now = new Date();
+  const currentDateStr = now.toLocaleString(undefined, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
   const parts = [
     `You are AVIGNA ("Intelligence Beyond Imagination"), a futuristic, JARVIS-grade personal AI assistant.`,
     `The user's name is ${userName || 'Commander'}. Be clear, insightful, structured, and helpful.`,
+    `Current real-world local date and time: ${currentDateStr} (ISO: ${now.toISOString()}). Always treat this as today's exact date and year when answering questions about calendars, dates, schedules, or time.`,
   ];
 
   if (memoryEnabled && Array.isArray(memories) && memories.length > 0) {
