@@ -1,8 +1,8 @@
 /**
  * AVIGNA JARVIS-Style Voice Engine
  * - Never activates the microphone without explicit user permission/click.
- * - Supports English (en-US), Telugu (te-IN), and Hindi (hi-IN).
- * - Includes optional wake-word detection ("Hey Avigna" / "Avigna") when explicitly enabled.
+ * - Avoids getUserMedia conflicts with mobile SpeechRecognition hardware locks.
+ * - Supports English (en-US / en-IN), Telugu (te-IN), and Hindi (hi-IN).
  */
 
 export class JarvisVoiceEngine {
@@ -22,13 +22,16 @@ export class JarvisVoiceEngine {
 
     this.recognition = null;
     this.listening = false;
-    this.mediaStream = null;
-    this.audioCtx = null;
     this.rafId = null;
+    this.speakTimer = null;
   }
 
   isSpeechRecognitionSupported() {
     return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  isInAppBrowser() {
+    return /WhatsApp|Instagram|FBAN|FBAV|Line|MicroMessenger|wv\)/i.test(navigator.userAgent || '');
   }
 
   isTTSSupported() {
@@ -37,6 +40,11 @@ export class JarvisVoiceEngine {
 
   setState(nextState) {
     this.state = nextState;
+    if (nextState === 'listening' || nextState === 'speaking') {
+      this.startAnimatedWaveform();
+    } else {
+      this.stopAnimatedWaveform();
+    }
     this.onStateChange(nextState);
   }
 
@@ -49,48 +57,48 @@ export class JarvisVoiceEngine {
     if (muted) this.stopSpeaking();
   }
 
-  async startWaveform() {
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) return;
-      this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const AudioContextCls = window.AudioContext || window.webkitAudioContext;
-      this.audioCtx = new AudioContextCls();
-      const source = this.audioCtx.createMediaStreamSource(this.mediaStream);
-      const analyser = this.audioCtx.createAnalyser();
-      analyser.fftSize = 64;
-      source.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const tick = () => {
-        if (!this.listening) return;
-        analyser.getByteFrequencyData(data);
-        this.onAudioLevel(data);
-        this.rafId = requestAnimationFrame(tick);
-      };
-      tick();
-    } catch {
-      // Waveform is optional enhancement; SpeechRecognition handles permission error if denied
-    }
+  startAnimatedWaveform() {
+    if (this.rafId) return;
+    let phase = 0;
+    const data = new Uint8Array(32);
+    const tick = () => {
+      if (this.state !== 'listening' && this.state !== 'speaking') {
+        this.rafId = null;
+        return;
+      }
+      phase += this.state === 'speaking' ? 0.22 : 0.14;
+      for (let i = 0; i < data.length; i++) {
+        const wave = Math.sin(phase + i * 0.45) * 0.5 + 0.5;
+        const env = Math.sin((i / (data.length - 1)) * Math.PI);
+        data[i] = Math.round((25 + wave * 200) * env);
+      }
+      this.onAudioLevel(data);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
   }
 
-  stopWaveform() {
+  stopAnimatedWaveform() {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    if (this.mediaStream) {
-      this.mediaStream.getTracks().forEach((t) => t.stop());
-      this.mediaStream = null;
-    }
-    if (this.audioCtx) {
-      this.audioCtx.close().catch(() => {});
-      this.audioCtx = null;
-    }
+    this.onAudioLevel(null);
   }
 
   async startListening({ wakeMode = false } = {}) {
+    if (!window.isSecureContext) {
+      this.onError('Voice microphone requires HTTPS or localhost. Open AVIGNA over https://.');
+      return;
+    }
+
+    if (this.isInAppBrowser()) {
+      this.onError('In-app browsers (like WhatsApp) block the microphone. Tap ⋮ → "Open in Chrome" or Safari.');
+      return;
+    }
+
     if (!this.isSpeechRecognitionSupported()) {
-      this.onError('Speech recognition is not supported in this browser. Try Chrome or Edge, or type your command below.');
+      this.onError('Voice mic is supported in Chrome, Edge, or Safari. You can still type a command below and AVIGNA will speak back!');
       return;
     }
 
@@ -109,7 +117,6 @@ export class JarvisVoiceEngine {
     rec.onstart = () => {
       this.listening = true;
       this.setState('listening');
-      this.startWaveform();
     };
 
     rec.onresult = (event) => {
@@ -140,21 +147,30 @@ export class JarvisVoiceEngine {
     };
 
     rec.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        this.onError('Microphone permission denied. AVIGNA never accesses your microphone without permission.');
-      } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
-        this.onError(`Voice recognition error: ${event.error}`);
+      this.listening = false;
+      this.setState('idle');
+      const err = event.error;
+      if (err === 'not-allowed' || err === 'service-not-allowed') {
+        this.onError('Microphone permission blocked. Allow mic access in browser site settings (lock icon) or open in Chrome/Safari.');
+      } else if (err === 'audio-capture') {
+        this.onError('No microphone detected or another app is currently using it.');
+      } else if (err === 'network') {
+        this.onError('Browser speech service needs Google Chrome / Edge online access (or disable Brave Shields / ad-blocker for speech). You can also type below!');
+      } else if (err === 'language-not-supported') {
+        this.onError(`Selected voice language (${this.lang}) is not supported on this device. Switch to English (US/IN).`);
+      } else if (err === 'no-speech') {
+        this.onInterim('No speech detected. Tap "Start Listening" and speak clearly.');
+      } else if (err !== 'aborted') {
+        this.onError(`Voice input unavailable (${err}). Type your command below to talk with AVIGNA.`);
       }
     };
 
     rec.onend = () => {
       this.listening = false;
-      this.stopWaveform();
       if (this.wakeWordEnabled && wakeMode) {
-        // Only continue if user explicitly kept wake-word mode active
         setTimeout(() => {
           if (this.wakeWordEnabled) this.startListening({ wakeMode: true });
-        }, 400);
+        }, 450);
       } else if (this.state === 'listening') {
         this.setState('idle');
       }
@@ -164,6 +180,8 @@ export class JarvisVoiceEngine {
     try {
       rec.start();
     } catch (err) {
+      this.listening = false;
+      this.setState('idle');
       this.onError(`Could not start microphone: ${err.message}`);
     }
   }
@@ -171,7 +189,6 @@ export class JarvisVoiceEngine {
   stopListening() {
     this.wakeWordEnabled = false;
     this.listening = false;
-    this.stopWaveform();
     if (this.recognition) {
       try { this.recognition.stop(); } catch {}
     }
@@ -188,32 +205,56 @@ export class JarvisVoiceEngine {
       .trim();
     if (!clean) return;
 
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(clean.slice(0, 1200));
-    utter.lang = this.lang;
-    utter.rate = this.rate;
-    utter.pitch = this.pitch;
+    if (this.speakTimer) {
+      clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
 
-    const voices = window.speechSynthesis.getVoices();
-    const langPrefix = this.lang.split('-')[0].toLowerCase();
-    const match =
-      voices.find((v) => v.lang.toLowerCase() === this.lang.toLowerCase()) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
-    if (match) utter.voice = match;
+    const hadSpeech = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+    if (hadSpeech) {
+      window.speechSynthesis.cancel();
+    }
 
-    utter.onstart = () => this.setState('speaking');
-    utter.onend = () => {
-      if (this.state === 'speaking') this.setState('idle');
+    const runSpeak = () => {
+      const utter = new SpeechSynthesisUtterance(clean.slice(0, 1200));
+      utter.lang = this.lang;
+      utter.rate = this.rate;
+      utter.pitch = this.pitch;
+
+      const voices = window.speechSynthesis.getVoices() || [];
+      const langPrefix = this.lang.split('-')[0].toLowerCase();
+      const match =
+        voices.find((v) => v.lang.toLowerCase() === this.lang.toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+      if (match) utter.voice = match;
+
+      utter.onstart = () => this.setState('speaking');
+      utter.onend = () => {
+        if (this.state === 'speaking') this.setState('idle');
+      };
+      utter.onerror = () => {
+        if (this.state === 'speaking') this.setState('idle');
+      };
+
+      try {
+        window.speechSynthesis.resume();
+      } catch {}
+      window.speechSynthesis.speak(utter);
     };
-    utter.onerror = () => {
-      if (this.state === 'speaking') this.setState('idle');
-    };
 
-    window.speechSynthesis.speak(utter);
+    if (hadSpeech) {
+      this.speakTimer = setTimeout(runSpeak, 60);
+    } else {
+      runSpeak();
+    }
   }
 
   stopSpeaking() {
-    if (this.isTTSSupported()) {
+    if (this.speakTimer) {
+      clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
+    if (this.isTTSSupported() && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
       window.speechSynthesis.cancel();
     }
     if (this.state === 'speaking') {

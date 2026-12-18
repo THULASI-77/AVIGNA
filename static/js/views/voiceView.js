@@ -47,6 +47,14 @@ export function renderVoiceView(container, ctx) {
           </button>
         </div>
 
+        ${
+          voice.isInAppBrowser()
+            ? `<div class="form-error" style="width:100%;">Opened inside an in-app browser (WhatsApp/Instagram). Tap <strong>⋮ → Open in Chrome</strong> or Safari so your microphone works.</div>`
+            : !voice.isSpeechRecognitionSupported()
+            ? `<div class="list-row" style="width:100%;justify-content:center;color:var(--amber);font-size:0.82rem;">Voice mic requires Chrome, Edge, or Safari. Use the text box on the right ("Send & Speak") to converse with spoken replies!</div>`
+            : ''
+        }
+
         <div class="grid-2" style="width:100%;text-align:left;margin-top:6px;">
           <div>
             <label class="field-label" for="voice-lang-select">Language</label>
