@@ -57,38 +57,39 @@ export function renderCodingView(container, ctx) {
             </button>
             ${
               lang === 'HTML' || lang === 'CSS' || lang === 'JavaScript'
-                ? `<button id="coding-approve-preview-btn" class="btn btn-ghost">Approve & Preview (${escapeHtml(lang)})</button>`
-                : ''
+                ? `<button id="coding-run-code-btn" class="btn btn-secondary">▶ Run Code</button>`
+                : `<button id="coding-run-code-btn" class="btn btn-ghost" title="Live preview supports HTML, CSS, and JavaScript">▶ Run Code (HTML/CSS/JS)</button>`
             }
           </div>
         </div>
 
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <label class="field-label">AVIGNA Code Intelligence</label>
+            <label class="field-label">AVIGNA Code Intelligence & Live Preview</label>
             ${output ? `<button id="coding-copy-out-btn" class="btn btn-sm btn-ghost">Copy Output</button>` : ''}
           </div>
-          <div class="card" style="min-height:335px;max-height:460px;overflow-y:auto;background:var(--bg-input);">
+          <div class="card" style="min-height:220px;max-height:360px;overflow-y:auto;background:var(--bg-input);">
             ${
               loading
                 ? `<div style="display:flex;align-items:center;gap:10px;"><div class="spinner"></div><span>Analyzing ${escapeHtml(lang)} code...</span></div>`
                 : output
                 ? renderMarkdown(output)
-                : `<p style="color:var(--text-secondary);font-size:0.86rem;margin:0;">Select a language (${LANGUAGES.join(', ')}), choose a mode, and click <strong>Analyze / Generate</strong>.</p>`
+                : `<p style="color:var(--text-secondary);font-size:0.86rem;margin:0;">Select a language (${LANGUAGES.join(', ')}), choose a mode, and click <strong>Analyze / Generate</strong>, or paste HTML/CSS/JS and click <strong>Run Code</strong>.</p>`
             }
           </div>
-          ${
-            approvedPreview && (lang === 'HTML' || lang === 'CSS' || lang === 'JavaScript')
-              ? `
-            <div style="margin-top:10px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <small style="color:var(--emerald);">User-Approved Sandboxed Preview</small>
-                <button id="coding-close-preview-btn" class="btn btn-sm btn-ghost">Close Preview</button>
-              </div>
-              <iframe id="coding-sandbox-frame" class="sandbox-iframe" sandbox="allow-scripts"></iframe>
-            </div>`
-              : ''
-          }
+          <div id="coding-preview-panel" style="margin-top:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <small style="color:${approvedPreview ? 'var(--emerald)' : 'var(--text-secondary)'};">
+                ${approvedPreview ? 'Live Sandboxed Preview (Active)' : 'Sandboxed Preview Panel (Click "Run Code" to test HTML/CSS/JS)'}
+              </small>
+              ${approvedPreview ? `<button id="coding-close-preview-btn" class="btn btn-sm btn-ghost">Clear Preview</button>` : ''}
+            </div>
+            ${
+              approvedPreview && (lang === 'HTML' || lang === 'CSS' || lang === 'JavaScript')
+                ? `<iframe id="coding-sandbox-frame" class="sandbox-iframe" sandbox="allow-scripts"></iframe>`
+                : `<div class="list-row" style="justify-content:center;min-height:90px;color:var(--text-muted);font-size:0.84rem;">No code executed yet. AI output never runs automatically.</div>`
+            }
+          </div>
         </div>
       </div>
     </div>
@@ -167,21 +168,28 @@ export function renderCodingView(container, ctx) {
     actions.copyText(state.ui.codingOutput || '');
   });
 
-  container.querySelector('#coding-approve-preview-btn')?.addEventListener('click', () => {
-    if (confirm('Approve running this HTML/CSS/JS snippet inside a sandboxed preview iframe?')) {
-      state.ui.codingPreviewApproved = true;
-      renderCodingView(container, ctx);
-      const frame = container.querySelector('#coding-sandbox-frame');
-      if (frame) {
-        const val = editorBox.value;
-        const curLang = state.ui.codingLang;
-        frame.srcdoc =
-          curLang === 'HTML'
-            ? val
-            : curLang === 'CSS'
-            ? `<style>${val}</style><div class="card">CSS Preview Box</div>`
-            : `<pre id="out"></pre><script>const log=(...a)=>{document.getElementById('out').textContent+=a.join(' ')+'\\n';};console.log=log;try{${val}}catch(e){log('Error:',e.message)}</script>`;
-      }
+  container.querySelector('#coding-run-code-btn')?.addEventListener('click', () => {
+    const val = editorBox.value;
+    const curLang = state.ui.codingLang || 'Python';
+    if (!['HTML', 'CSS', 'JavaScript'].includes(curLang)) {
+      actions.toast(`Live iframe Run Code supports HTML, CSS, and JavaScript. Use "Analyze / Generate" for ${curLang}.`);
+      return;
+    }
+    if (!val.trim()) {
+      actions.toast('Enter HTML, CSS, or JavaScript code in the editor first.');
+      return;
+    }
+    state.ui.codingInput = val;
+    state.ui.codingPreviewApproved = true;
+    renderCodingView(container, ctx);
+    const frame = container.querySelector('#coding-sandbox-frame');
+    if (frame) {
+      frame.srcdoc =
+        curLang === 'HTML'
+          ? val
+          : curLang === 'CSS'
+          ? `<style>${val}</style><div class="card"><h2>AVIGNA CSS Preview</h2><p>Styled element preview box</p></div>`
+          : `<style>body{font-family:monospace;background:#070c1b;color:#e2e8f0;padding:12px;margin:0;}</style><pre id="out"></pre><script>const log=(...a)=>{document.getElementById('out').textContent+=a.map(v=>typeof v==='object'?JSON.stringify(v):String(v)).join(' ')+'\\n';};console.log=log;console.error=(...a)=>log('ERROR:',...a);try{${val}}catch(e){log('Error:',e.message)}</script>`;
     }
   });
 

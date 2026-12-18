@@ -31,6 +31,7 @@ const state = {
     userName: 'Commander',
     theme: 'dark',
     apiKey: '',
+    openaiApiKey: '',
     model: 'gemini-3.5-flash-lite',
     memoryEnabled: true,
     autoLockMinutes: 15,
@@ -93,13 +94,20 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
 }
 
+function hasActiveProviderKey() {
+  const m = (state.settings.model || 'gemini-3.5-flash-lite').toLowerCase();
+  return m.startsWith('gpt-') ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey);
+}
+
 function updateEngineBadge() {
   const pill = document.getElementById('engine-status-pill');
   const txt = document.getElementById('engine-status-text');
   if (!pill || !txt) return;
-  if (state.settings.apiKey) {
+  const activeModel = state.settings.model || 'gemini-3.5-flash-lite';
+  if (hasActiveProviderKey()) {
     pill.classList.add('gemini-live');
-    txt.textContent = `Gemini (${state.settings.model || 'gemini-3.5-flash-lite'})`;
+    const provider = activeModel.toLowerCase().startsWith('gpt-') ? 'OpenAI' : 'Gemini';
+    txt.textContent = `${provider} (${activeModel})`;
   } else {
     pill.classList.remove('gemini-live');
     txt.textContent = 'Local Neural Mode';
@@ -234,6 +242,8 @@ const actions = {
     if (!VIEW_META[viewName]) return;
     state.currentView = viewName;
     document.getElementById('sidebar')?.classList.remove('open');
+    document.getElementById('sidebar-backdrop')?.classList.remove('open');
+    document.getElementById('sidebar-backdrop')?.classList.add('hidden');
     renderCurrentView();
   },
 
@@ -338,6 +348,7 @@ const actions = {
       const history = state.chatMessages[chatId].map((m) => m.data);
       const reply = await generateAIResponse({
         apiKey: state.settings.apiKey,
+        openaiApiKey: state.settings.openaiApiKey,
         model: state.settings.model,
         messages: history,
         userName: state.settings.userName,
@@ -377,6 +388,7 @@ const actions = {
     try {
       const reply = await generateAIResponse({
         apiKey: state.settings.apiKey,
+        openaiApiKey: state.settings.openaiApiKey,
         model: state.settings.model,
         messages: msgs.map((m) => m.data),
         userName: state.settings.userName,
@@ -403,6 +415,7 @@ const actions = {
     try {
       const res = await generateAIResponse({
         apiKey: state.settings.apiKey,
+        openaiApiKey: state.settings.openaiApiKey,
         model: state.settings.model || 'gemini-3.5-flash-lite',
         messages: state.ui.voiceLogs.slice(-8),
         userName: state.settings.userName,
@@ -460,6 +473,7 @@ const actions = {
       if (tab === 'quiz') {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
+          openaiApiKey: state.settings.openaiApiKey,
           model: state.settings.model,
           messages: [
             {
@@ -476,6 +490,7 @@ const actions = {
       } else if (tab === 'flashcards') {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
+          openaiApiKey: state.settings.openaiApiKey,
           model: state.settings.model,
           messages: [
             {
@@ -506,6 +521,7 @@ const actions = {
         };
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
+          openaiApiKey: state.settings.openaiApiKey,
           model: state.settings.model,
           messages: [{ role: 'user', content: prompt }],
           userName: state.settings.userName,
@@ -564,6 +580,7 @@ const actions = {
     try {
       const res = await generateAIResponse({
         apiKey: state.settings.apiKey,
+        openaiApiKey: state.settings.openaiApiKey,
         model: state.settings.model,
         messages: [{ role: 'user', content: combined || `Demonstrate a best-practice ${language} example.` }],
         userName: state.settings.userName,
@@ -730,12 +747,21 @@ async function boot() {
     btn.addEventListener('click', () => actions.navigate(btn.dataset.view));
   });
 
+  const closeMobileSidebar = () => {
+    document.getElementById('sidebar')?.classList.remove('open');
+    const bd = document.getElementById('sidebar-backdrop');
+    bd?.classList.remove('open');
+    bd?.classList.add('hidden');
+  };
+
   document.getElementById('sidebar-open-btn')?.addEventListener('click', () => {
     document.getElementById('sidebar')?.classList.add('open');
+    const bd = document.getElementById('sidebar-backdrop');
+    bd?.classList.remove('hidden');
+    bd?.classList.add('open');
   });
-  document.getElementById('sidebar-close-btn')?.addEventListener('click', () => {
-    document.getElementById('sidebar')?.classList.remove('open');
-  });
+  document.getElementById('sidebar-close-btn')?.addEventListener('click', closeMobileSidebar);
+  document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebar);
 
   document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
     const next = state.settings.theme === 'light' ? 'dark' : 'light';

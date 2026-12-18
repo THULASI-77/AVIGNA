@@ -61,8 +61,35 @@ async function callGeminiDirect({ apiKey, model, contents, systemInstruction, ge
   return parts.map((p) => p.text || '').join('');
 }
 
+async function callOpenAIDirect({ apiKey, model, messages, systemInstruction }) {
+  const safeModel = String(model).replace(/[^a-zA-Z0-9.-]/g, '');
+  const fullMessages = systemInstruction
+    ? [{ role: 'system', content: String(systemInstruction) }, ...messages]
+    : messages;
+
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: safeModel,
+      messages: fullMessages,
+      temperature: 0.7,
+      max_tokens: 2048,
+    }),
+  });
+  const parsed = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(parsed?.error?.message || `OpenAI API error (${res.status})`);
+  }
+  return parsed?.choices?.[0]?.message?.content || '';
+}
+
 export async function generateAIResponse({
   apiKey,
+  openaiApiKey = '',
   model = 'gemini-3.5-flash-lite',
   messages = [],
   userName = 'Commander',
@@ -72,24 +99,73 @@ export async function generateAIResponse({
   taskType = 'chat',
   meta = {},
 }) {
-  const cleanKey = (apiKey || '').trim();
+  const selectedModel = String(model || 'gemini-3.5-flash-lite').trim();
+  const isOpenAI = selectedModel.toLowerCase().startsWith('gpt-');
+  const cleanGeminiKey = (apiKey || '').trim();
+  const cleanOpenAIKey = (openaiApiKey || '').trim();
+  const systemInstruction = buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt });
 
-  if (cleanKey) {
+  if (isOpenAI && cleanOpenAIKey) {
+    const oaiMessages = [
+      { role: 'system', content: systemInstruction },
+      ...messages.map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: m.content,
+      })),
+    ];
+    try {
+      const res = await fetch('./api/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey: cleanOpenAIKey,
+          model: selectedModel,
+          messages: oaiMessages,
+          temperature: 0.7,
+          max_tokens: 2048,
+        }),
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
+        const text = await callOpenAIDirect({
+          apiKey: cleanOpenAIKey,
+          model: selectedModel,
+          messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })),
+          systemInstruction,
+        });
+        return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `OpenAI API error (${res.status})`);
+      return { text: data.text || '(Empty response from OpenAI)', engine: 'openai' };
+    } catch (err) {
+      if (err instanceof TypeError) {
+        const text = await callOpenAIDirect({
+          apiKey: cleanOpenAIKey,
+          model: selectedModel,
+          messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })),
+          systemInstruction,
+        });
+        return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
+      }
+      throw err;
+    }
+  }
+
+  if (!isOpenAI && cleanGeminiKey) {
     const contents = messages.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }],
     }));
-    const systemInstruction = buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt });
     const generationConfig = { temperature: 0.7, maxOutputTokens: 2048 };
 
-    // Try local Python backend proxy first; fall back to direct Gemini REST call on static hosts (GitHub Pages)
     try {
       const res = await fetch('./api/gemini', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiKey: cleanKey,
-          model,
+          apiKey: cleanGeminiKey,
+          model: selectedModel,
           contents,
           systemInstruction,
           generationConfig,
@@ -98,8 +174,8 @@ export async function generateAIResponse({
       const ct = res.headers.get('content-type') || '';
       if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
         const text = await callGeminiDirect({
-          apiKey: cleanKey,
-          model,
+          apiKey: cleanGeminiKey,
+          model: selectedModel,
           contents,
           systemInstruction,
           generationConfig,
@@ -117,8 +193,8 @@ export async function generateAIResponse({
     } catch (err) {
       if (err instanceof TypeError) {
         const text = await callGeminiDirect({
-          apiKey: cleanKey,
-          model,
+          apiKey: cleanGeminiKey,
+          model: selectedModel,
           contents,
           systemInstruction,
           generationConfig,

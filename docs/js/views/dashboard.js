@@ -181,8 +181,8 @@ export function renderDashboard(container, ctx) {
             <span class="badge badge-emerald">Active</span>
           </div>
           <div class="list-row">
-            <div class="list-row-main"><div class="list-row-title">AI Engine</div><div class="list-row-meta">${state.settings.apiKey ? escapeHtml(state.settings.model || 'gemini-3.5-flash-lite') : 'Local Neural Fallback'}</div></div>
-            <span class="badge ${state.settings.apiKey ? 'badge-emerald' : 'badge-amber'}">${state.settings.apiKey ? 'Gemini Live' : 'Demo'}</span>
+            <div class="list-row-main"><div class="list-row-title">AI Engine</div><div class="list-row-meta">${((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? escapeHtml(state.settings.model || 'gemini-3.5-flash-lite') : 'Local Neural Fallback'}</div></div>
+            <span class="badge ${((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? 'badge-emerald' : 'badge-amber'}">${((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? ((state.settings.model || '').toLowerCase().startsWith('gpt-') ? 'OpenAI Live' : 'Gemini Live') : 'Demo'}</span>
           </div>
           <div class="list-row">
             <div class="list-row-main"><div class="list-row-title">Personal Memory</div><div class="list-row-meta">${state.settings.memoryEnabled ? 'Injecting context' : 'Paused'} • ${state.memories.length} items</div></div>

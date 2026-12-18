@@ -8,7 +8,7 @@ export function renderVoiceView(container, ctx) {
   container.innerHTML = `
     <div class="grid-2">
       <div class="card voice-stage">
-        <span class="badge badge-cyan">J.A.R.V.I.S VOICE INTERFACE • ${escapeHtml(state.settings.apiKey ? (state.settings.model || 'gemini-3.5-flash-lite') : 'Local Neural Mode')}</span>
+        <span class="badge badge-cyan">J.A.R.V.I.S VOICE INTERFACE • ${escapeHtml(((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? (state.settings.model || 'gemini-3.5-flash-lite') : 'Local Neural Mode')}</span>
         <div id="jarvis-main-orb" class="ai-orb ai-orb-xl brand-orb-emblem" data-state="${escapeHtml(vState)}">
           <div class="orb-ring ring-1"></div>
           <div class="orb-ring ring-2"></div>

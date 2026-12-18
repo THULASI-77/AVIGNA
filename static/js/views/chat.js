@@ -40,7 +40,7 @@ export function renderChat(container, ctx) {
           <div>
             <h3 class="card-title">${escapeHtml(activeSession?.data?.title || 'AVIGNA Neural Chat')}</h3>
             <small style="color:var(--text-secondary);">
-              ${state.settings.apiKey ? `Gemini (${escapeHtml(state.settings.model)})` : 'Local Neural Fallback Mode'} • AES-256-GCM Encrypted
+              ${((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? `${(state.settings.model || '').toLowerCase().startsWith('gpt-') ? 'OpenAI' : 'Gemini'} (${escapeHtml(state.settings.model || 'gemini-3.5-flash-lite')})` : 'Local Neural Fallback Mode'} • AES-256-GCM Encrypted
             </small>
           </div>
           ${

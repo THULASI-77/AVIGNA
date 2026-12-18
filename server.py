@@ -386,6 +386,10 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             self._handle_gemini_proxy(data)
             return
 
+        if path == "/api/openai":
+            self._handle_openai_proxy(data)
+            return
+
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint"})
 
     def do_DELETE(self) -> None:
@@ -482,6 +486,49 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json(code, res_body)
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Gemini connection error: {exc}"})
+
+    def _handle_openai_proxy(self, data: dict) -> None:
+        api_key = (data.get("apiKey") or "").strip()
+        model = (data.get("model") or "gpt-6.3-astra").strip()
+        messages = data.get("messages")
+        if not api_key:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "OpenAI API key is required"})
+            return
+        if not messages:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing messages"})
+            return
+
+        safe_model = "".join(ch for ch in model if ch.isalnum() or ch in ("-", "."))
+        payload = {
+            "model": safe_model,
+            "messages": messages,
+            "temperature": float(data.get("temperature", 0.7)),
+            "max_tokens": int(data.get("max_tokens", 2048)),
+        }
+        req = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                parsed = json.loads(resp.read().decode("utf-8"))
+                choices = parsed.get("choices") or []
+                text = choices[0].get("message", {}).get("content", "") if choices else ""
+                self._send_json(HTTPStatus.OK, {"text": text, "raw": parsed, "modelUsed": safe_model})
+        except urllib.error.HTTPError as err:
+            err_body = err.read().decode("utf-8", errors="replace")
+            try:
+                msg = json.loads(err_body).get("error", {}).get("message", err_body)
+            except Exception:
+                msg = err_body
+            self._send_json(err.code, {"error": msg})
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"OpenAI connection error: {exc}"})
 
 
 class ThreadedHTTPServer(ThreadingMixIn, http.server.HTTPServer):

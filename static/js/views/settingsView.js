@@ -32,27 +32,32 @@ export function renderSettingsView(container, ctx) {
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Gemini AI Intelligence</h3>
-          <span class="badge ${s.apiKey ? 'badge-emerald' : 'badge-amber'}">${s.apiKey ? 'API Key Encrypted' : 'Demo Mode'}</span>
+          <h3 class="card-title">Multi-Model AI Intelligence</h3>
+          <span class="badge ${(s.apiKey || s.openaiApiKey) ? 'badge-emerald' : 'badge-amber'}">${(s.apiKey || s.openaiApiKey) ? 'API Key Encrypted' : 'Demo Mode'}</span>
         </div>
         <form id="settings-ai-form" style="display:flex;flex-direction:column;gap:12px;">
           <div>
-            <label class="field-label" for="set-apikey">Gemini API Key (Stored AES-256-GCM Encrypted)</label>
-            <input id="set-apikey" type="password" class="glass-input" placeholder="AIza..." value="${escapeHtml(s.apiKey || '')}" />
-          </div>
-          <div>
-            <label class="field-label" for="set-model">Gemini Model</label>
-            <select id="set-model" class="glass-select">
-              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Recommended — Fastest)</option>
+            <label class="field-label" for="aiModelSelect">Active AI Model</label>
+            <select id="aiModelSelect" class="glass-select">
+              <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon - Fast & Smart)</option>
+              <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen - Best for Coding)</option>
+              <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI GPT-6.3 Astra - Latest G-Series)</option>
+              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Google AI Studio Free Tier)</option>
               <option value="gemini-3.5-flash" ${s.model === 'gemini-3.5-flash' ? 'selected' : ''}>gemini-3.5-flash (Balanced)</option>
               <option value="gemini-3.5-pro" ${s.model === 'gemini-3.5-pro' ? 'selected' : ''}>gemini-3.5-pro (Deep Reasoning)</option>
-              <option value="gemini-2.5-flash" ${s.model === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Legacy)</option>
-              <option value="gemini-2.5-pro" ${s.model === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro (Legacy)</option>
             </select>
           </div>
           <div>
             <label class="field-label" for="set-model-custom">Or Custom Model ID (Optional override)</label>
-            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.5-flash-lite" value="${['gemini-3.5-flash-lite','gemini-3.5-flash','gemini-3.5-pro','gemini-2.5-flash','gemini-2.5-pro'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
+            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-4-neon or gpt-6.3-astra" value="${['gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra','gemini-3.5-flash-lite','gemini-3.5-flash','gemini-3.5-pro'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
+          </div>
+          <div>
+            <label class="field-label" for="set-apikey">Google Gemini API Key (Stored AES-256-GCM Encrypted)</label>
+            <input id="set-apikey" type="password" class="glass-input" placeholder="AIza..." value="${escapeHtml(s.apiKey || '')}" />
+          </div>
+          <div>
+            <label class="field-label" for="openaiApiKey">OpenAI API Key (Stored AES-256-GCM Encrypted)</label>
+            <input id="openaiApiKey" type="password" class="glass-input" placeholder="sk-..." value="${escapeHtml(s.openaiApiKey || '')}" />
           </div>
           <button type="submit" class="btn btn-primary">Save Encrypted AI Config</button>
         </form>
@@ -108,12 +113,13 @@ export function renderSettingsView(container, ctx) {
   container.querySelector('#settings-ai-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const customModel = container.querySelector('#set-model-custom')?.value.trim();
-    const selectedModel = container.querySelector('#set-model').value;
+    const selectedModel = container.querySelector('#aiModelSelect').value;
     await actions.updateSettings({
       apiKey: container.querySelector('#set-apikey').value.trim(),
+      openaiApiKey: container.querySelector('#openaiApiKey').value.trim(),
       model: customModel || selectedModel,
     });
-    actions.toast('Gemini configuration encrypted & saved.');
+    actions.toast('AI models & keys encrypted and saved.');
   });
 
   container.querySelector('#settings-rotate-form')?.addEventListener('submit', async (e) => {
