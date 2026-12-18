@@ -137,22 +137,13 @@ const voice = new JarvisVoiceEngine({
     const el = document.getElementById('voice-interim-text');
     if (el) el.textContent = text;
   },
-  onTranscript(text) {
-    if (state.ui.dictatingToChat) {
-      state.ui.dictatingToChat = false;
-      voice.stopListening();
-      const box = document.getElementById('chat-input-box');
-      if (box) box.value = text;
-      return;
-    }
-    actions.handleVoicePrompt(text);
-  },
   onAudioClip(clip) {
     actions.handleVoiceAudio(clip);
   },
   onError(msg) {
-    toast(msg);
+    state.ui.voiceError = msg;
     state.ui.voiceInterim = msg;
+    toast(msg);
     if (state.currentView === 'voice') renderCurrentView();
   },
   onAudioLevel(data) {
@@ -256,8 +247,8 @@ const actions = {
 
   dictateIntoChat() {
     state.ui.dictatingToChat = true;
-    voice.startListening({ wakeMode: false });
-    toast('Listening for chat dictation...');
+    voice.startListening();
+    toast('Recording audio for chat dictation... Tap Stop or pause 1.5s.');
   },
 
   async updateSettings(patch) {
@@ -438,11 +429,13 @@ const actions = {
   },
 
   async handleVoiceAudio({ base64, mimeType }) {
-    if (state.ui.dictatingToChat) {
-      state.ui.dictatingToChat = false;
-    }
+    const wasDictating = Boolean(state.ui.dictatingToChat);
+    state.ui.dictatingToChat = false;
+    state.ui.voiceError = '';
+
     if (!state.settings.apiKey) {
-      const tip = 'Voice clip recorded, but Gemini API key is required to transcribe audio clips in this browser. Add your Gemini key in Settings & Vault, or use Chrome/type below!';
+      const tip = 'MissingKeyError: Please add your Gemini API key in Settings & Vault to use Gemini Audio Voice AI, or use the text box below.';
+      state.ui.voiceError = tip;
       state.ui.voiceLogs.push({ role: 'assistant', content: tip });
       toast(tip);
       voice.setState('idle');
@@ -450,14 +443,45 @@ const actions = {
       return;
     }
 
-    state.ui.voiceLogs.push({ role: 'user', content: '🎤 [Voice Audio Message]' });
+    const activeGeminiModel = (state.settings.model || '').toLowerCase().startsWith('gpt-')
+      ? 'gemini-3.5-flash-lite'
+      : state.settings.model || 'gemini-3.5-flash-lite';
+
+    if (wasDictating) {
+      voice.setState('thinking');
+      try {
+        const res = await generateAIResponse({
+          apiKey: state.settings.apiKey,
+          model: activeGeminiModel,
+          messages: [
+            {
+              role: 'user',
+              parts: [
+                { text: `Transcribe ONLY the exact spoken words from this audio clip (language: ${voice.lang}). Return plain text only.` },
+                { inlineData: { mimeType, data: base64 } },
+              ],
+            },
+          ],
+          userName: state.settings.userName,
+          memoryEnabled: false,
+        });
+        const box = document.getElementById('chat-input-box');
+        if (box) box.value = res.text.trim();
+        toast('Transcribed via Gemini Audio');
+      } catch (err) {
+        toast(`${err?.name || 'Error'}: ${err?.message || String(err)}`);
+      } finally {
+        voice.setState('idle');
+      }
+      return;
+    }
+
+    state.ui.voiceLogs.push({ role: 'user', content: '🎤 [Voice Audio Sent to Gemini]' });
     voice.setState('thinking');
+    state.ui.voiceInterim = 'Sending audio to Gemini...';
     if (state.currentView === 'voice') renderCurrentView();
 
     try {
-      const activeGeminiModel = (state.settings.model || '').toLowerCase().startsWith('gpt-')
-        ? 'gemini-3.5-flash-lite'
-        : state.settings.model || 'gemini-3.5-flash-lite';
       const res = await generateAIResponse({
         apiKey: state.settings.apiKey,
         model: activeGeminiModel,
@@ -465,7 +489,9 @@ const actions = {
           {
             role: 'user',
             parts: [
-              { text: `Listen to this voice message (language: ${voice.lang}) and respond concisely and naturally as JARVIS.` },
+              {
+                text: `Listen to this user audio (language: ${voice.lang}) and respond naturally as JARVIS. Also return what the user said.`,
+              },
               { inlineData: { mimeType, data: base64 } },
             ],
           },
@@ -476,14 +502,21 @@ const actions = {
         modePrompt: `Respond concisely and naturally as JARVIS voice assistant. Language code requested: ${voice.lang}.`,
       });
       state.ui.voiceLogs.push({ role: 'assistant', content: res.text });
+      state.ui.voiceInterim = 'Tap Start Listening for your next voice message.';
       voice.speak(res.text);
     } catch (err) {
-      const errMsg = err.message || 'Voice audio request failed.';
-      state.ui.voiceLogs.push({ role: 'assistant', content: `**Error:** ${errMsg}` });
-      toast(errMsg);
+      const exactErr = `${err?.name || 'Error'}: ${err?.message || String(err)}`;
+      state.ui.voiceError = exactErr;
+      state.ui.voiceInterim = exactErr;
+      state.ui.voiceLogs.push({ role: 'assistant', content: `**${exactErr}**` });
+      toast(exactErr);
       voice.setState('idle');
+    } finally {
+      if (state.ui.voiceState === 'thinking') {
+        voice.setState('idle');
+      }
+      if (state.currentView === 'voice') renderCurrentView();
     }
-    if (state.currentView === 'voice') renderCurrentView();
   },
 
   async saveMemory(category, content, silent = false) {

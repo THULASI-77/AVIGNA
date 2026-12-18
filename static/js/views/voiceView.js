@@ -8,7 +8,7 @@ export function renderVoiceView(container, ctx) {
   container.innerHTML = `
     <div class="grid-2">
       <div class="card voice-stage">
-        <span class="badge badge-cyan">J.A.R.V.I.S VOICE INTERFACE • ${escapeHtml(((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? (state.settings.model || 'gemini-3.5-flash-lite') : 'Local Neural Mode')}</span>
+        <span class="badge badge-cyan">J.A.R.V.I.S AUDIO AI • MediaRecorder + Gemini (${escapeHtml(state.settings.apiKey ? (state.settings.model || 'gemini-3.5-flash-lite') : 'Add Gemini Key')})</span>
         <div id="jarvis-main-orb" class="ai-orb ai-orb-xl brand-orb-emblem" data-state="${escapeHtml(vState)}">
           <div class="orb-ring ring-1"></div>
           <div class="orb-ring ring-2"></div>
@@ -38,14 +38,11 @@ export function renderVoiceView(container, ctx) {
         <canvas id="voice-waveform" class="waveform-canvas" width="520" height="58"></canvas>
 
         <div class="voice-controls">
-          <button id="voice-start-btn" class="btn btn-primary" ${vState === 'listening' || vState === 'recording' ? 'disabled' : ''}>
-            Start Listening
-          </button>
-          <button id="voice-record-btn" class="btn btn-outline-cyan" ${vState === 'listening' || vState === 'recording' ? 'disabled' : ''} title="Universal microphone recorder (works in any browser)">
-            Record Voice Clip
+          <button id="voice-start-btn" class="btn btn-primary" ${vState === 'thinking' ? 'disabled' : ''}>
+            ${vState === 'recording' ? 'Stop & Send Audio' : 'Start Listening'}
           </button>
           <button id="voice-stop-btn" class="btn btn-danger">
-            ${vState === 'recording' ? 'Stop & Send' : 'Stop'}
+            Stop
           </button>
           <button id="voice-mute-btn" class="btn ${voice.muted ? 'btn-secondary' : 'btn-ghost'}">
             ${voice.muted ? 'Unmute Voice' : 'Mute Voice'}
@@ -53,10 +50,15 @@ export function renderVoiceView(container, ctx) {
         </div>
 
         ${
-          voice.isInAppBrowser()
-            ? `<div class="form-error" style="width:100%;">Opened inside an in-app browser (WhatsApp/Instagram). Tap <strong>⋮ → Open in Chrome</strong> or Safari so your microphone works.</div>`
+          state.ui.voiceError
+            ? `<div id="voice-error-box" class="form-error" style="width:100%;word-break:break-word;">${escapeHtml(state.ui.voiceError)}</div>`
             : ''
         }
+
+        <form id="voice-quick-backup-form" class="chat-composer" style="width:100%;border-top:none;padding-top:4px;">
+          <input id="voice-quick-backup-input" type="text" class="glass-input" placeholder="Backup text input: type a message for JARVIS..." required />
+          <button type="submit" class="btn btn-outline-cyan">Send</button>
+        </form>
 
         <div class="grid-2" style="width:100%;text-align:left;margin-top:6px;">
           <div>
@@ -69,10 +71,11 @@ export function renderVoiceView(container, ctx) {
             </select>
           </div>
           <div>
-            <label class="field-label" for="voice-wake-toggle">Optional Wake Word</label>
-            <button id="voice-wake-toggle" class="btn btn-full ${voice.wakeWordEnabled ? 'btn-outline-cyan' : 'btn-ghost'}" style="margin-top:2px;">
-              ${voice.wakeWordEnabled ? 'Wake Word Active ("Avigna")' : 'Enable "Hey Avigna"'}
-            </button>
+            <label class="field-label">Voice Engine</label>
+            <div class="list-row" style="padding:8px 12px;margin-top:2px;">
+              <small style="color:var(--text-secondary);">Native MediaRecorder (1.5s VAD)</small>
+              <span class="badge badge-emerald">Active</span>
+            </div>
           </div>
         </div>
 
@@ -115,13 +118,17 @@ export function renderVoiceView(container, ctx) {
   if (feed) feed.scrollTop = feed.scrollHeight;
 
   container.querySelector('#voice-start-btn')?.addEventListener('click', () => {
-    voice.wakeWordEnabled = false;
-    voice.startListening({ wakeMode: false });
+    state.ui.voiceError = '';
+    voice.startListening();
   });
 
-  container.querySelector('#voice-record-btn')?.addEventListener('click', () => {
-    voice.wakeWordEnabled = false;
-    voice.startAudioRecording();
+  container.querySelector('#voice-quick-backup-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = container.querySelector('#voice-quick-backup-input');
+    const txt = input.value.trim();
+    if (!txt) return;
+    input.value = '';
+    await actions.handleVoicePrompt(txt);
   });
 
   container.querySelector('#voice-stop-btn')?.addEventListener('click', () => {
