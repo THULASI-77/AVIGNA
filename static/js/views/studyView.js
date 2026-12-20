@@ -58,7 +58,8 @@ export function renderStudyView(container, ctx) {
           </button>
           ${
             output && activeTab !== 'quiz' && activeTab !== 'flashcards'
-              ? `<button type="button" id="study-save-note-btn" class="btn btn-outline-cyan">Save Note to Encrypted Vault</button>`
+              ? `<button type="button" id="study-save-note-btn" class="btn btn-outline-cyan">Save Note to Encrypted Vault</button>
+                 <button type="button" id="study-pdf-btn" class="btn btn-ghost">📄 Download PDF</button>`
               : ''
           }
         </div>
@@ -135,6 +136,10 @@ export function renderStudyView(container, ctx) {
       state.ui.studyLevel || 'beginner',
       state.ui.studyOutput
     );
+  });
+
+  container.querySelector('#study-pdf-btn')?.addEventListener('click', () => {
+    actions.downloadPdf(state.ui.studyPrompt.slice(0, 60) || 'AVIGNA Study Notes', state.ui.studyOutput);
   });
 
   container.querySelectorAll('.load-study-note-btn').forEach((btn) => {

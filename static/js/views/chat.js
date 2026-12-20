@@ -9,6 +9,7 @@ export function renderChat(container, ctx) {
   const activeId = state.ui.activeChatId;
   const activeSession = state.conversations.find((c) => c.id === activeId);
   const messages = state.chatMessages[activeId] || [];
+  const pendingAtts = state.ui.pendingAttachments || [];
 
   container.innerHTML = `
     <div class="chat-layout">
@@ -62,7 +63,7 @@ export function renderChat(container, ctx) {
               </div>
               <h3 style="font-family:var(--font-display);margin:0 0 8px;">Start an Encrypted Conversation</h3>
               <p style="color:var(--text-secondary);font-size:0.88rem;margin:0;">
-                Ask questions, write code, brainstorm ideas, or say "Remember that I prefer concise Python examples."
+                Ask anything, attach a <strong>PDF / Image</strong>, click <strong>🎨 Image</strong> to generate art, or type <em>"Create a PDF on..."</em> for instant PDF download!
               </p>
             </div>`
               : messages
@@ -72,13 +73,35 @@ export function renderChat(container, ctx) {
                 <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.06em;color:var(--cyan);margin-bottom:6px;">
                   ${m.data.role === 'user' ? escapeHtml(state.settings.userName || 'YOU').toUpperCase() : 'AVIGNA'}
                 </div>
+                ${
+                  Array.isArray(m.data.attachmentsMeta) && m.data.attachmentsMeta.length > 0
+                    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                        ${m.data.attachmentsMeta
+                          .map((a) =>
+                            a.previewUrl
+                              ? `<img src="${a.previewUrl}" alt="${escapeHtml(a.name)}" style="max-width:160px;max-height:110px;border-radius:10px;border:1px solid var(--border-subtle);" />`
+                              : `<span class="badge badge-purple">📎 ${escapeHtml(a.name)}</span>`
+                          )
+                          .join('')}
+                      </div>`
+                    : ''
+                }
+                ${
+                  m.data.imageDataUrl
+                    ? `<div style="margin-bottom:10px;">
+                        <img src="${m.data.imageDataUrl}" alt="${escapeHtml(m.data.imageCaption || 'Generated image')}" style="max-width:100%;max-height:360px;border-radius:14px;border:1px solid var(--border-subtle);display:block;" />
+                        <a href="${m.data.imageDataUrl}" download="avigna-ai-image-${idx + 1}.png" class="btn btn-sm btn-outline-cyan" style="margin-top:8px;display:inline-flex;text-decoration:none;">⬇ Download Image (PNG)</a>
+                      </div>`
+                    : ''
+                }
                 ${m.data.role === 'user' ? `<div>${escapeHtml(m.data.content).replace(/\n/g, '<br/>')}</div>` : renderMarkdown(m.data.content)}
                 ${
                   m.data.role === 'assistant'
                     ? `
-                  <div class="msg-actions">
+                  <div class="msg-actions" style="flex-wrap:wrap;">
                     <button type="button" class="btn btn-sm btn-ghost copy-msg-btn" data-idx="${idx}">Copy</button>
                     <button type="button" class="btn btn-sm btn-ghost speak-msg-btn" data-idx="${idx}">Speak</button>
+                    <button type="button" class="btn btn-sm btn-ghost pdf-msg-btn" data-idx="${idx}">📄 PDF</button>
                     ${idx === messages.length - 1 ? `<button type="button" class="btn btn-sm btn-outline-cyan regen-msg-btn">Regenerate</button>` : ''}
                   </div>`
                     : ''
@@ -92,7 +115,7 @@ export function renderChat(container, ctx) {
               ? `
             <div class="msg-bubble msg-assistant">
               <div class="typing-dots"><span></span><span></span><span></span></div>
-              <small style="color:var(--text-secondary);margin-left:8px;">Synthesizing encrypted response...</small>
+              <small style="color:var(--text-secondary);margin-left:8px;">${escapeHtml(state.ui.chatLoadingText || 'Synthesizing encrypted response...')}</small>
             </div>`
               : ''
           }
@@ -103,12 +126,34 @@ export function renderChat(container, ctx) {
           }
         </div>
 
-        <form id="chat-send-form" class="chat-composer">
-          <textarea id="chat-input-box" class="glass-textarea" placeholder="Message AVIGNA... (Shift+Enter for new line)" rows="2" ${state.ui.chatLoading ? 'disabled' : ''}></textarea>
-          <button type="button" id="chat-mic-btn" class="icon-btn" title="Voice input" style="height:46px;width:46px;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-          </button>
-          <button type="submit" class="btn btn-primary" style="height:46px;" ${state.ui.chatLoading ? 'disabled' : ''}>Send</button>
+        ${
+          pendingAtts.length > 0
+            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 2px 0;">
+                ${pendingAtts
+                  .map(
+                    (a, idx) => `
+                  <span class="badge badge-purple" style="gap:6px;padding:5px 10px;">
+                    📎 ${escapeHtml(a.name)}
+                    <button type="button" class="remove-att-btn" data-att-idx="${idx}" style="border:none;background:none;color:inherit;cursor:pointer;font-weight:700;padding:0 2px;">✕</button>
+                  </span>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+
+        <form id="chat-send-form" class="chat-composer" style="flex-wrap:wrap;">
+          <input id="chat-file-input" type="file" accept=".pdf,image/*,.txt,.md,.py,.js,.ts,.html,.css,.json,.csv" class="hidden" multiple />
+          <textarea id="chat-input-box" class="glass-textarea" style="flex:1;min-width:200px;" placeholder="Ask anything, attach a PDF/image, or say 'Generate an image of...' / 'Make a PDF on...'" rows="2" ${state.ui.chatLoading ? 'disabled' : ''}>${escapeHtml(state.ui.chatDraft || '')}</textarea>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button type="button" id="chat-attach-btn" class="icon-btn" title="Attach PDF, Image, or Document" style="height:44px;width:44px;" ${state.ui.chatLoading ? 'disabled' : ''}>📎</button>
+            <button type="button" id="chat-gen-image-btn" class="btn btn-sm btn-outline-cyan" title="Generate AI Image from prompt" style="height:44px;padding:0 12px;" ${state.ui.chatLoading ? 'disabled' : ''}>🎨 Image</button>
+            <button type="button" id="chat-make-pdf-btn" class="btn btn-sm btn-ghost" title="Answer & Download as PDF" style="height:44px;padding:0 12px;" ${state.ui.chatLoading ? 'disabled' : ''}>📄 PDF</button>
+            <button type="button" id="chat-mic-btn" class="icon-btn" title="Voice input" style="height:44px;width:44px;" ${state.ui.chatLoading ? 'disabled' : ''}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+            </button>
+            <button type="submit" class="btn btn-primary" style="height:44px;" ${state.ui.chatLoading ? 'disabled' : ''}>Send</button>
+          </div>
         </form>
       </div>
     </div>
@@ -171,11 +216,27 @@ export function renderChat(container, ctx) {
     });
   });
 
+  container.querySelectorAll('.pdf-msg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = messages[Number(btn.dataset.idx)];
+      if (m) actions.downloadPdf(activeSession?.data?.title || 'AVIGNA Chat Response', m.data.content);
+    });
+  });
+
+  container.querySelectorAll('.remove-att-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      actions.removeChatAttachment(Number(btn.dataset.attIdx));
+    });
+  });
+
   container.querySelector('.regen-msg-btn')?.addEventListener('click', () => {
     actions.regenerateLastResponse();
   });
 
   const inputBox = container.querySelector('#chat-input-box');
+  inputBox?.addEventListener('input', () => {
+    state.ui.chatDraft = inputBox.value;
+  });
   inputBox?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -183,11 +244,40 @@ export function renderChat(container, ctx) {
     }
   });
 
+  const fileInput = container.querySelector('#chat-file-input');
+  container.querySelector('#chat-attach-btn')?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', async (e) => {
+    for (const f of Array.from(e.target.files || [])) {
+      await actions.attachChatFile(f);
+    }
+    e.target.value = '';
+  });
+
+  container.querySelector('#chat-gen-image-btn')?.addEventListener('click', async () => {
+    const promptVal = (inputBox?.value || '').trim() || prompt('Describe the image you want AVIGNA to generate:');
+    if (!promptVal || state.ui.chatLoading) return;
+    inputBox.value = '';
+    state.ui.chatDraft = '';
+    await actions.sendChatMessage(promptVal, { generateImage: true });
+  });
+
+  container.querySelector('#chat-make-pdf-btn')?.addEventListener('click', async () => {
+    const promptVal = (inputBox?.value || '').trim();
+    if (!promptVal || state.ui.chatLoading) {
+      actions.toast('Type a topic or question first, then click 📄 PDF!');
+      return;
+    }
+    inputBox.value = '';
+    state.ui.chatDraft = '';
+    await actions.sendChatMessage(promptVal, { forcePdf: true });
+  });
+
   container.querySelector('#chat-send-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const text = inputBox.value.trim();
-    if (!text || state.ui.chatLoading) return;
+    const text = (inputBox?.value || '').trim();
+    if ((!text && (state.ui.pendingAttachments || []).length === 0) || state.ui.chatLoading) return;
     inputBox.value = '';
+    state.ui.chatDraft = '';
     await actions.sendChatMessage(text);
   });
 

@@ -1,6 +1,6 @@
 import { AvignaVault, uid } from './crypto.js';
-import { generateAIResponse } from './gemini.js';
-import { escapeHtml } from './markdown.js';
+import { generateAIResponse, generateAIImage } from './gemini.js';
+import { escapeHtml, downloadMarkdownAsPdf } from './markdown.js';
 import { JarvisVoiceEngine } from './voice.js';
 
 import { renderDashboard } from './views/dashboard.js';
@@ -48,7 +48,9 @@ const state = {
     activeChatId: null,
     chatSearch: '',
     chatLoading: false,
+    chatLoadingText: 'Synthesizing encrypted response...',
     chatError: '',
+    pendingAttachments: [],
     voiceState: 'idle',
     voiceInterim: '',
     voiceLogs: [],
@@ -311,50 +313,168 @@ const actions = {
     await actions.sendChatMessage(prompt);
   },
 
-  async sendChatMessage(text) {
+  async attachChatFile(file) {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      toast('Please choose a file under 8 MB.');
+      return;
+    }
+    const name = file.name || 'attachment';
+    const mimeType = file.type || (name.endsWith('.pdf') ? 'application/pdf' : 'text/plain');
+    const isText =
+      mimeType.startsWith('text/') ||
+      /\.(txt|md|py|js|ts|jsx|tsx|html|css|json|csv|java|c|cpp|h|xml|yaml|yml)$/i.test(name);
+
+    if (isText) {
+      const textContent = await file.text();
+      state.ui.pendingAttachments.push({ name, mimeType: 'text/plain', textContent });
+      toast(`Attached ${name}`);
+      if (state.currentView === 'chat') renderCurrentView();
+      return;
+    }
+
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read file.'));
+      reader.readAsDataURL(file);
+    });
+    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+    state.ui.pendingAttachments.push({
+      name,
+      mimeType,
+      base64,
+      previewUrl: mimeType.startsWith('image/') && dataUrl.length < 300000 ? dataUrl : '',
+    });
+    toast(`Attached ${name}`);
+    if (state.currentView === 'chat') renderCurrentView();
+  },
+
+  removeChatAttachment(idx) {
+    state.ui.pendingAttachments.splice(idx, 1);
+    if (state.currentView === 'chat') renderCurrentView();
+  },
+
+  downloadPdf(title, content) {
+    downloadMarkdownAsPdf(title, content);
+    toast('PDF downloaded!');
+  },
+
+  async sendChatMessage(text, options = {}) {
+    const cleanText = String(text || '').trim();
+    const attachments = [...(state.ui.pendingAttachments || [])];
+    if (!cleanText && attachments.length === 0) return;
+
     let chatId = state.ui.activeChatId;
-    if (!chatId) chatId = await actions.createConversation(text.slice(0, 36));
+    const titleSeed = cleanText || attachments[0]?.name || 'New Encrypted Chat';
+    if (!chatId) chatId = await actions.createConversation(titleSeed.slice(0, 36));
 
     const conv = state.conversations.find((c) => c.id === chatId);
     if (conv && (conv.data.title === 'New Encrypted Chat' || conv.data.title === 'Welcome to AVIGNA')) {
-      conv.data.title = text.slice(0, 40);
+      conv.data.title = titleSeed.slice(0, 40);
       await vault.saveRecord('conversations', chatId, conv.data, null, conv.createdAt);
     }
 
     // Auto-extract memory if user explicitly asks to remember something
-    const remMatch = text.match(/remember\s+(?:that\s+)?(.+)/i);
+    const remMatch = cleanText.match(/remember\s+(?:that\s+)?(.+)/i);
     if (remMatch && state.settings.memoryEnabled !== false) {
       await actions.saveMemory('fact', remMatch[1].trim(), true);
     }
 
-    const userMsg = { role: 'user', content: text };
+    const wantsImage =
+      Boolean(options.generateImage) ||
+      (attachments.length === 0 &&
+        /^(?:please\s+)?(?:generate|create|draw|paint|make|design|render)\s+(?:an?\s+|the\s+|me\s+an?\s+)?(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|diagram)\b/i.test(
+          cleanText
+        ) &&
+        !/\b(html|css|python|javascript|code|svg)\b/i.test(cleanText));
+
+    const wantsPdf =
+      !wantsImage &&
+      (Boolean(options.forcePdf) ||
+        /\b(?:create|generate|make|give me|export|download|prepare|write)\b.*\bpdf\b/i.test(cleanText) ||
+        /\bas a pdf\b/i.test(cleanText));
+
+    const userMsgPersisted = {
+      role: 'user',
+      content: cleanText || `Please analyze attached file(s): ${attachments.map((a) => a.name).join(', ')}`,
+      attachmentsMeta: attachments.map((a) => ({
+        name: a.name,
+        mimeType: a.mimeType,
+        previewUrl: a.previewUrl || '',
+      })),
+    };
     const msgId = uid('msg');
     const now = new Date().toISOString();
-    await vault.saveRecord('messages', msgId, userMsg, chatId, now);
+    await vault.saveRecord('messages', msgId, userMsgPersisted, chatId, now);
     state.chatMessages[chatId] = state.chatMessages[chatId] || [];
-    state.chatMessages[chatId].push({ id: msgId, data: userMsg, createdAt: now });
+    state.chatMessages[chatId].push({ id: msgId, data: userMsgPersisted, createdAt: now });
+    state.ui.pendingAttachments = [];
 
     state.ui.chatLoading = true;
+    state.ui.chatLoadingText = wantsImage
+      ? 'Creating image with AI...'
+      : wantsPdf
+      ? 'Writing document & generating PDF...'
+      : attachments.length > 0
+      ? 'Reading attached files & synthesizing...'
+      : 'Synthesizing encrypted response...';
     state.ui.chatError = '';
     renderCurrentView();
 
     try {
-      const history = state.chatMessages[chatId].map((m) => m.data);
-      const reply = await generateAIResponse({
-        apiKey: state.settings.apiKey,
-        openaiApiKey: state.settings.openaiApiKey,
-        model: state.settings.model,
-        messages: history,
-        userName: state.settings.userName,
-        memories: state.memories,
-        memoryEnabled: state.settings.memoryEnabled !== false,
-      });
+      if (wantsImage) {
+        const imgRes = await generateAIImage({
+          apiKey: state.settings.apiKey,
+          openaiApiKey: state.settings.openaiApiKey,
+          model: state.settings.model,
+          prompt: cleanText,
+        });
+        const botMsg = {
+          role: 'assistant',
+          content: `Generated with **${imgRes.provider}** (\`${imgRes.modelUsed}\`): ${imgRes.caption}`,
+          imageDataUrl: imgRes.imageDataUrl,
+          imageCaption: imgRes.caption,
+        };
+        const botId = uid('msg');
+        const botNow = new Date().toISOString();
+        await vault.saveRecord('messages', botId, botMsg, chatId, botNow);
+        state.chatMessages[chatId].push({ id: botId, data: botMsg, createdAt: botNow });
+      } else {
+        const rawHistory = state.chatMessages[chatId].map((m, idx, arr) => {
+          if (idx === arr.length - 1 && attachments.length > 0) {
+            return { ...m.data, attachments };
+          }
+          return m.data;
+        });
+        const reply = await generateAIResponse({
+          apiKey: state.settings.apiKey,
+          openaiApiKey: state.settings.openaiApiKey,
+          model: state.settings.model,
+          messages: rawHistory.slice(-20),
+          userName: state.settings.userName,
+          memories: state.memories,
+          memoryEnabled: state.settings.memoryEnabled !== false,
+          modePrompt: wantsPdf
+            ? 'The user requested a downloadable PDF document. Structure your entire response cleanly with Markdown headings (# Title, ## Section), clear paragraphs, and bullet points ready for PDF export.'
+            : '',
+        });
 
-      const botMsg = { role: 'assistant', content: reply.text };
-      const botId = uid('msg');
-      const botNow = new Date().toISOString();
-      await vault.saveRecord('messages', botId, botMsg, chatId, botNow);
-      state.chatMessages[chatId].push({ id: botId, data: botMsg, createdAt: botNow });
+        const pdfTitle = wantsPdf ? (cleanText.slice(0, 64) || 'AVIGNA Document') : '';
+        const botMsg = {
+          role: 'assistant',
+          content: reply.text,
+          ...(pdfTitle ? { pdfTitle } : {}),
+        };
+        const botId = uid('msg');
+        const botNow = new Date().toISOString();
+        await vault.saveRecord('messages', botId, botMsg, chatId, botNow);
+        state.chatMessages[chatId].push({ id: botId, data: botMsg, createdAt: botNow });
+        if (wantsPdf && reply.text) {
+          downloadMarkdownAsPdf(pdfTitle, reply.text);
+          toast('PDF generated and downloaded!');
+        }
+      }
     } catch (err) {
       state.ui.chatError = err.message || 'Failed to generate AI response.';
     } finally {

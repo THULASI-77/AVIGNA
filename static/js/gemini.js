@@ -17,9 +17,13 @@ export function buildSystemPrompt({ userName, memories, memoryEnabled, modePromp
     timeZoneName: 'short',
   });
   const parts = [
-    `You are AVIGNA ("Intelligence Beyond Imagination"), a futuristic, JARVIS-grade personal AI assistant.`,
-    `The user's name is ${userName || 'Commander'}. Be clear, insightful, structured, and helpful.`,
+    `You are AVIGNA ("Intelligence Beyond Imagination"), a full-capability JARVIS-grade AI assistant combining the depth of Gemini, ChatGPT, and an expert coding & study mentor.`,
+    `The user's name is ${userName || 'Commander'}. Be clear, insightful, structured, proactive, and comprehensive.`,
     `Current real-world local date and time: ${currentDateStr} (ISO: ${now.toISOString()}). Always treat this as today's exact date and year when answering questions about calendars, dates, schedules, or time.`,
+    `Capabilities & Output Standards:
+- Give complete, well-structured answers using clear headings, bullet lists, worked steps, and full runnable code blocks when coding is requested.
+- When the user attaches a PDF, document, or image, analyze its exact contents thoroughly and reference details accurately.
+- When the user asks for a PDF, study guide, report, or downloadable notes, write clean structured Markdown (# Title, ## Sections, bullet points) — AVIGNA automatically packages your response into a downloadable PDF file.`,
   ];
 
   if (memoryEnabled && Array.isArray(memories) && memories.length > 0) {
@@ -33,6 +37,60 @@ export function buildSystemPrompt({ userName, memories, memoryEnabled, modePromp
     parts.push(modePrompt);
   }
   return parts.join('\n\n');
+}
+
+function isModelUnavailableError(msg = '') {
+  const low = String(msg).toLowerCase();
+  return (
+    low.includes('no longer available') ||
+    low.includes('not found') ||
+    low.includes('not supported') ||
+    low.includes('does not exist') ||
+    low.includes('invalid model') ||
+    low.includes('deprecated')
+  );
+}
+
+function toGeminiParts(msg) {
+  if (Array.isArray(msg.parts)) return msg.parts;
+  const parts = [];
+  let text = String(msg.content || '');
+  const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
+  for (const att of atts) {
+    if (att.textContent) {
+      text += `\n\n[Attached File: ${att.name}]\n${att.textContent.slice(0, 60000)}`;
+    } else if (att.base64 && att.mimeType) {
+      parts.push({ inlineData: { mimeType: att.mimeType, data: att.base64 } });
+    }
+  }
+  parts.unshift({ text: text || 'Please analyze the attached file.' });
+  return parts;
+}
+
+function toOpenAIMessage(msg) {
+  const role = msg.role === 'assistant' ? 'assistant' : 'user';
+  let text = String(msg.content || '');
+  const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
+  const imageAtts = [];
+  for (const att of atts) {
+    if (att.textContent) {
+      text += `\n\n[Attached File: ${att.name}]\n${att.textContent.slice(0, 60000)}`;
+    } else if (att.base64 && String(att.mimeType || '').startsWith('image/')) {
+      imageAtts.push(`data:${att.mimeType};base64,${att.base64}`);
+    } else if (att.name) {
+      text += `\n\n[Attached File: ${att.name} (${att.mimeType || 'binary'})]`;
+    }
+  }
+  if (role === 'user' && imageAtts.length > 0) {
+    return {
+      role,
+      content: [
+        { type: 'text', text: text || 'Please analyze the attached image.' },
+        ...imageAtts.map((url) => ({ type: 'image_url', image_url: { url } })),
+      ],
+    };
+  }
+  return { role, content: text };
 }
 
 async function callGeminiDirect({ apiKey, model, contents, systemInstruction, generationConfig }) {
@@ -55,47 +113,167 @@ async function callGeminiDirect({ apiKey, model, contents, systemInstruction, ge
     return { res, parsed };
   };
 
-  let { res, parsed } = await invoke(model);
-  if (
-    !res.ok &&
-    model !== 'gemini-3.5-flash-lite' &&
-    String(parsed?.error?.message || '').toLowerCase().includes('no longer available')
-  ) {
-    ({ res, parsed } = await invoke('gemini-3.5-flash-lite'));
+  const candidates = [model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(
+    (v, i, arr) => v && arr.indexOf(v) === i
+  );
+  let lastErr = 'Gemini API request failed';
+  for (const m of candidates) {
+    const { res, parsed } = await invoke(m);
+    if (res.ok) {
+      const parts = parsed?.candidates?.[0]?.content?.parts || [];
+      return parts.map((p) => p.text || '').join('');
+    }
+    lastErr = parsed?.error?.message || `Gemini API error (${res.status})`;
+    if (!isModelUnavailableError(lastErr)) break;
   }
-
-  if (!res.ok) {
-    throw new Error(parsed?.error?.message || `Gemini API error (${res.status})`);
-  }
-
-  const parts = parsed?.candidates?.[0]?.content?.parts || [];
-  return parts.map((p) => p.text || '').join('');
+  throw new Error(lastErr);
 }
 
 async function callOpenAIDirect({ apiKey, model, messages, systemInstruction }) {
-  const safeModel = String(model).replace(/[^a-zA-Z0-9.-]/g, '');
-  const fullMessages = systemInstruction
-    ? [{ role: 'system', content: String(systemInstruction) }, ...messages]
-    : messages;
+  const invoke = async (targetModel) => {
+    const safeModel = String(targetModel).replace(/[^a-zA-Z0-9.-]/g, '');
+    const fullMessages = systemInstruction
+      ? [{ role: 'system', content: String(systemInstruction) }, ...messages]
+      : messages;
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: safeModel,
+        messages: fullMessages,
+        temperature: 0.7,
+        max_tokens: 4096,
+      }),
+    });
+    const parsed = await res.json().catch(() => ({}));
+    return { res, parsed };
+  };
 
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: safeModel,
-      messages: fullMessages,
-      temperature: 0.7,
-      max_tokens: 2048,
-    }),
-  });
-  const parsed = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(parsed?.error?.message || `OpenAI API error (${res.status})`);
+  const candidates = [model, 'gpt-4o-mini', 'gpt-4o'].filter((v, i, arr) => v && arr.indexOf(v) === i);
+  let lastErr = 'OpenAI API request failed';
+  for (const m of candidates) {
+    const { res, parsed } = await invoke(m);
+    if (res.ok) {
+      return parsed?.choices?.[0]?.message?.content || '';
+    }
+    lastErr = parsed?.error?.message || `OpenAI API error (${res.status})`;
+    if (!isModelUnavailableError(lastErr)) break;
   }
-  return parsed?.choices?.[0]?.message?.content || '';
+  throw new Error(lastErr);
+}
+
+export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = '', prompt = '' }) {
+  const cleanPrompt = String(prompt || '').trim();
+  if (!cleanPrompt) throw new Error('Please describe the image you want to generate.');
+  const cleanGeminiKey = (apiKey || '').trim();
+  const cleanOpenAIKey = (openaiApiKey || '').trim();
+  if (!cleanGeminiKey && !cleanOpenAIKey) {
+    throw new Error('Add a Gemini or OpenAI API key in Settings & Vault to generate images.');
+  }
+
+  const preferOpenAI =
+    (String(model || '').toLowerCase().startsWith('gpt-') && cleanOpenAIKey) ||
+    (!cleanGeminiKey && cleanOpenAIKey);
+
+  const tryOpenAIImage = async () => {
+    const models = ['gpt-image-1', 'dall-e-3'];
+    let lastErr = 'OpenAI image generation failed';
+    for (const imgModel of models) {
+      const body = { model: imgModel, prompt: cleanPrompt, n: 1, size: '1024x1024' };
+      if (imgModel === 'dall-e-3') body.response_format = 'b64_json';
+      const res = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cleanOpenAIKey}`,
+        },
+        body: JSON.stringify(body),
+      });
+      const parsed = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const item = parsed?.data?.[0] || {};
+        if (item.b64_json) {
+          return {
+            imageDataUrl: `data:image/png;base64,${item.b64_json}`,
+            mimeType: 'image/png',
+            caption: item.revised_prompt || cleanPrompt,
+            modelUsed: imgModel,
+            provider: 'OpenAI',
+          };
+        }
+        if (item.url) {
+          return {
+            imageDataUrl: item.url,
+            mimeType: 'image/png',
+            caption: item.revised_prompt || cleanPrompt,
+            modelUsed: imgModel,
+            provider: 'OpenAI',
+          };
+        }
+      }
+      lastErr = parsed?.error?.message || `OpenAI Image error (${res.status})`;
+    }
+    throw new Error(lastErr);
+  };
+
+  const tryGeminiImage = async () => {
+    const imageModels = [
+      'gemini-3.1-flash-lite-image',
+      'gemini-nano-banana-3',
+      'gemini-2.5-flash-image',
+      'gemini-2.0-flash-exp-image-generation',
+    ];
+    let lastErr = 'Gemini image generation failed';
+    for (const imgModel of imageModels) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent?key=${encodeURIComponent(cleanGeminiKey)}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: cleanPrompt }] }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+        }),
+      });
+      const parsed = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const parts = parsed?.candidates?.[0]?.content?.parts || [];
+        const imgPart = parts.find((p) => p.inlineData?.data);
+        const textPart = parts.map((p) => p.text || '').join(' ').trim();
+        if (imgPart) {
+          const mime = imgPart.inlineData.mimeType || 'image/png';
+          return {
+            imageDataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+            mimeType: mime,
+            caption: textPart || cleanPrompt,
+            modelUsed: imgModel,
+            provider: 'Gemini',
+          };
+        }
+        lastErr = textPart || 'Gemini returned text without an image.';
+      } else {
+        lastErr = parsed?.error?.message || `Gemini Image error (${res.status})`;
+      }
+    }
+    throw new Error(lastErr);
+  };
+
+  if (preferOpenAI) {
+    try {
+      return await tryOpenAIImage();
+    } catch (err) {
+      if (cleanGeminiKey) return await tryGeminiImage();
+      throw err;
+    }
+  }
+  try {
+    return await tryGeminiImage();
+  } catch (err) {
+    if (cleanOpenAIKey) return await tryOpenAIImage();
+    throw err;
+  }
 }
 
 export async function generateAIResponse({
@@ -111,19 +289,20 @@ export async function generateAIResponse({
   meta = {},
 }) {
   const selectedModel = String(model || 'gemini-3.5-flash-lite').trim();
-  const isOpenAI = selectedModel.toLowerCase().startsWith('gpt-');
+  const hasPdfAttachment = messages.some((m) =>
+    (m.attachments || []).some((a) => a.mimeType === 'application/pdf')
+  );
+  const isOpenAIRequested = selectedModel.toLowerCase().startsWith('gpt-');
   const cleanGeminiKey = (apiKey || '').trim();
   const cleanOpenAIKey = (openaiApiKey || '').trim();
+  const useGeminiForPdf = isOpenAIRequested && hasPdfAttachment && Boolean(cleanGeminiKey);
+  const isOpenAI = isOpenAIRequested && !useGeminiForPdf;
+  const geminiModel = useGeminiForPdf ? 'gemini-3.5-flash-lite' : selectedModel;
   const systemInstruction = buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt });
 
   if (isOpenAI && cleanOpenAIKey) {
-    const oaiMessages = [
-      { role: 'system', content: systemInstruction },
-      ...messages.map((m) => ({
-        role: m.role === 'assistant' ? 'assistant' : 'user',
-        content: m.content,
-      })),
-    ];
+    const oaiOnly = messages.map(toOpenAIMessage);
+    const oaiMessages = [{ role: 'system', content: systemInstruction }, ...oaiOnly];
     try {
       const res = await fetch('./api/openai', {
         method: 'POST',
@@ -133,7 +312,7 @@ export async function generateAIResponse({
           model: selectedModel,
           messages: oaiMessages,
           temperature: 0.7,
-          max_tokens: 2048,
+          max_tokens: 4096,
         }),
       });
       const ct = res.headers.get('content-type') || '';
@@ -141,20 +320,31 @@ export async function generateAIResponse({
         const text = await callOpenAIDirect({
           apiKey: cleanOpenAIKey,
           model: selectedModel,
-          messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })),
+          messages: oaiOnly,
           systemInstruction,
         });
         return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
       }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `OpenAI API error (${res.status})`);
+      if (!res.ok) {
+        if (isModelUnavailableError(data.error)) {
+          const text = await callOpenAIDirect({
+            apiKey: cleanOpenAIKey,
+            model: 'gpt-4o-mini',
+            messages: oaiOnly,
+            systemInstruction,
+          });
+          return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
+        }
+        throw new Error(data.error || `OpenAI API error (${res.status})`);
+      }
       return { text: data.text || '(Empty response from OpenAI)', engine: 'openai' };
     } catch (err) {
       if (err instanceof TypeError) {
         const text = await callOpenAIDirect({
           apiKey: cleanOpenAIKey,
           model: selectedModel,
-          messages: messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content })),
+          messages: oaiOnly,
           systemInstruction,
         });
         return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
@@ -166,9 +356,9 @@ export async function generateAIResponse({
   if (!isOpenAI && cleanGeminiKey) {
     const contents = messages.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: Array.isArray(m.parts) ? m.parts : [{ text: m.content }],
+      parts: toGeminiParts(m),
     }));
-    const generationConfig = { temperature: 0.7, maxOutputTokens: 2048 };
+    const generationConfig = { temperature: 0.7, maxOutputTokens: 8192 };
 
     try {
       const res = await fetch('./api/gemini', {
@@ -176,7 +366,7 @@ export async function generateAIResponse({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           apiKey: cleanGeminiKey,
-          model: selectedModel,
+          model: geminiModel,
           contents,
           systemInstruction,
           generationConfig,
@@ -186,7 +376,7 @@ export async function generateAIResponse({
       if (res.status === 404 || res.status === 405 || !ct.includes('application/json')) {
         const text = await callGeminiDirect({
           apiKey: cleanGeminiKey,
-          model: selectedModel,
+          model: geminiModel,
           contents,
           systemInstruction,
           generationConfig,
@@ -195,6 +385,16 @@ export async function generateAIResponse({
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (isModelUnavailableError(data.error)) {
+          const text = await callGeminiDirect({
+            apiKey: cleanGeminiKey,
+            model: 'gemini-3.5-flash-lite',
+            contents,
+            systemInstruction,
+            generationConfig,
+          });
+          return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
+        }
         throw new Error(data.error || `Gemini API error (${res.status})`);
       }
       return {
@@ -205,7 +405,7 @@ export async function generateAIResponse({
       if (err instanceof TypeError) {
         const text = await callGeminiDirect({
           apiKey: cleanGeminiKey,
-          model: selectedModel,
+          model: geminiModel,
           contents,
           systemInstruction,
           generationConfig,
