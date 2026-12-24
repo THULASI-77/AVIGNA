@@ -406,7 +406,7 @@ const actions = {
     const wantsImage =
       Boolean(options.generateImage) ||
       (attachments.length === 0 &&
-        /^(?:please\s+)?(?:generate|create|draw|paint|make|design|render)\s+(?:an?\s+|the\s+|me\s+an?\s+)?(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|diagram)\b/i.test(
+        /^(?:can\s+you\s+|could\s+you\s+|please\s+)*(?:generate|create|draw|paint|make|design|render)\s+(?:an?\s+|the\s+|me\s+an?\s+)?(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|diagram)\b/i.test(
           cleanText
         ) &&
         !/\b(html|css|python|javascript|code|svg)\b/i.test(cleanText));

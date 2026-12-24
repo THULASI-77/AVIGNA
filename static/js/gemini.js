@@ -217,32 +217,36 @@ async function callOpenAIDirect({ apiKey, model, messages, systemInstruction }) 
   throw new Error(lastErr);
 }
 
+async function runFreeCloudImage(cleanPrompt) {
+  const imgRes = await fetch(
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=768&height=768&nologo=true`
+  );
+  if (!imgRes.ok) {
+    throw new Error(`Free image generator unavailable (${imgRes.status}).`);
+  }
+  const blob = await imgRes.blob();
+  const imageDataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to decode generated image.'));
+    reader.readAsDataURL(blob);
+  });
+  return {
+    imageDataUrl,
+    mimeType: blob.type || 'image/jpeg',
+    caption: cleanPrompt,
+    modelUsed: 'pollinations-free',
+    provider: 'Free Cloud AI',
+  };
+}
+
 export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = '', prompt = '' }) {
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new Error('Please describe the image you want to generate.');
   const cleanGeminiKey = (apiKey || '').trim();
   const cleanOpenAIKey = (openaiApiKey || '').trim();
   if (!cleanGeminiKey && !cleanOpenAIKey) {
-    const imgRes = await fetch(
-      `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=768&height=768&nologo=true`
-    );
-    if (!imgRes.ok) {
-      throw new Error(`Free image generator unavailable (${imgRes.status}).`);
-    }
-    const blob = await imgRes.blob();
-    const imageDataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to decode generated image.'));
-      reader.readAsDataURL(blob);
-    });
-    return {
-      imageDataUrl,
-      mimeType: blob.type || 'image/jpeg',
-      caption: cleanPrompt,
-      modelUsed: 'pollinations-free',
-      provider: 'Free Cloud AI',
-    };
+    return await runFreeCloudImage(cleanPrompt);
   }
 
   const preferOpenAI =
@@ -291,13 +295,46 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
   };
 
   const tryGeminiImage = async () => {
-    const imageModels = [
-      'gemini-3.1-flash-lite-image',
-      'gemini-nano-banana-3',
-      'gemini-2.5-flash-image',
-      'gemini-2.0-flash-exp-image-generation',
-    ];
     let lastErr = 'Gemini image generation failed';
+    // 1. Try current official Gemini Interactions API with Nano Banana 2.1
+    try {
+      const interRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cleanGeminiKey,
+          'Api-Revision': '2026-05-20',
+        },
+        body: JSON.stringify({
+          model: 'gemini-nano-banana-2.1',
+          input: [{ type: 'text', text: cleanPrompt }],
+        }),
+      });
+      const interJson = await interRes.json().catch(() => ({}));
+      if (interRes.ok) {
+        const outImg = interJson?.output_image || (interJson?.outputs || []).find((o) => o?.type === 'image' && o?.data);
+        if (outImg?.data) {
+          const mime = outImg.mime_type || outImg.mimeType || 'image/png';
+          return {
+            imageDataUrl: `data:${mime};base64,${outImg.data}`,
+            mimeType: mime,
+            caption: cleanPrompt,
+            modelUsed: 'gemini-nano-banana-2.1',
+            provider: 'Gemini',
+          };
+        }
+      } else {
+        lastErr = interJson?.error?.message || `Gemini Interactions error (${interRes.status})`;
+      }
+    } catch {}
+
+    // 2. Fallback to current Nano Banana generateContent models (no deprecated gemini-2.0-flash-exp)
+    const imageModels = [
+      'gemini-nano-banana-2.1',
+      'gemini-3.1-flash-lite-image',
+      'gemini-3.1-flash-image',
+      'gemini-2.5-flash-image',
+    ];
     for (const imgModel of imageModels) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent?key=${encodeURIComponent(cleanGeminiKey)}`;
       const res = await fetch(endpoint, {
@@ -331,19 +368,24 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
     throw new Error(lastErr);
   };
 
-  if (preferOpenAI) {
+  try {
+    if (preferOpenAI) {
+      try {
+        return await tryOpenAIImage();
+      } catch (err) {
+        if (cleanGeminiKey) return await tryGeminiImage();
+        throw err;
+      }
+    }
     try {
-      return await tryOpenAIImage();
+      return await tryGeminiImage();
     } catch (err) {
-      if (cleanGeminiKey) return await tryGeminiImage();
+      if (cleanOpenAIKey) return await tryOpenAIImage();
       throw err;
     }
-  }
-  try {
-    return await tryGeminiImage();
-  } catch (err) {
-    if (cleanOpenAIKey) return await tryOpenAIImage();
-    throw err;
+  } catch {
+    // Free Cloud AI image fallback when Gemini/OpenAI free-tier image quota is 0 or unavailable
+    return await runFreeCloudImage(cleanPrompt);
   }
 }
 
