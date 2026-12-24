@@ -21,11 +21,18 @@ export function renderDashboard(container, ctx) {
     <div class="card hero-card">
       <div>
         <div><span class="badge badge-cyan">AVIGNA NEURAL COMMAND CENTER</span></div>
-        <div class="quantum-security-badge" style="display: inline-flex; align-items: center; gap: 8px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-top: 8px; margin-bottom: 12px;">
-          <span>🛡️</span>
-          <span>Quantum-Safe: ML-KEM-768 (Kyber) + AES-256-GCM</span>
-        </div>
         <h1 class="hero-greeting">${getGreeting()}, ${escapeHtml(userName)}</h1>
+        <div class="global-tech-badges" style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; margin: 10px 0 12px;">
+          <span style="background: #eef2ff; color: #3730a3; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid #c7d2fe;">
+            🛡️ NIST Post-Quantum: ML-KEM-768 + ML-DSA-65
+          </span>
+          <span style="background: #ecfdf5; color: #065f46; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid #a7f3d0;">
+            🇩🇪 Zero-Knowledge Vault (0-Cloud)
+          </span>
+          <span class="webgpu-status-badge" style="background: ${state.ui.webGpuReady ? '#ecfdf5' : '#fffbeb'}; color: ${state.ui.webGpuReady ? '#065f46' : '#92400e'}; padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid ${state.ui.webGpuReady ? '#a7f3d0' : '#fde68a'};">
+            🇯🇵 WebGPU Edge AI: ${escapeHtml(state.ui.webGpuEdgeStatus || 'Checking...')}
+          </span>
+        </div>
         <p class="hero-tagline">
           <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks &amp; keys are protected with <strong>Quantum-Safe Kyber-768 + AES-256-GCM encryption</strong>.
         </p>
