@@ -307,22 +307,45 @@ async function svgMarkupToPngDataUrl(svgText) {
   }
 }
 
+async function fetchWikipediaImageFallback(subject) {
+  try {
+    const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(subject)}&gsrlimit=5&prop=pageimages&piprop=thumbnail|original&pithumbsize=800&format=json&origin=*`;
+    const res = await fetch(u);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+    for (const p of pages) {
+      const imgUrl = p?.thumbnail?.source || p?.original?.source;
+      if (imgUrl && !/\.svg(\?|$)/i.test(imgUrl)) {
+        return {
+          imageDataUrl: imgUrl,
+          mimeType: 'image/jpeg',
+          caption: `${subject} (${p.title} — Wikimedia Reference Image)`,
+          modelUsed: 'wikimedia-search',
+          provider: 'Wikimedia Reference',
+        };
+      }
+    }
+  } catch {}
+  return null;
+}
+
 async function runFreeCloudImage(cleanPrompt) {
   const visualSubject = cleanPrompt
-    .replace(/^(?:can\s+you\s+|could\s+you\s+|please\s+)*(?:generate|create|draw|paint|make|design|render)\s+(?:an?\s+|the\s+|me\s+an?\s+)?(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|diagram)\s*(?:of|about|for)?\s*/i, '')
-    .replace(/[\r\n]+/g, ' ')
+    .replace(/^(?:(?:can|could|would)\s+you\s+|please\s+|i\s+(?:want|need)\s+)*(?:(?:generate|create|draw|paint|make|design|render|show|give|get)\s+)?(?:me\s+)?(?:an?\s+|the\s+|some\s+|exact\s+|real\s+|high[\s-]+quality\s+|hd\s+)*(?:image|picture|photo|photograph|illustration|artwork|poster|logo|wallpaper|diagram|pic)\s*(?:of|about|for)?\s*/i, '')
+    .replace(/[\r\n,]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim() || cleanPrompt;
-  const trimmedSubject = visualSubject.slice(0, 180);
+  const trimmedSubject = visualSubject.slice(0, 90);
 
-  const urls = [
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}`,
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}?nologo=true`,
-  ];
-  for (let idx = 0; idx < urls.length; idx++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 35000);
     try {
-      const imgRes = await fetch(urls[idx], { signal: ctrl.signal });
+      const imgRes = await fetch(
+        `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}`,
+        { signal: ctrl.signal }
+      );
       clearTimeout(timer);
       if (imgRes.ok) {
         const blob = await imgRes.blob();
@@ -336,21 +359,25 @@ async function runFreeCloudImage(cleanPrompt) {
           return {
             imageDataUrl,
             mimeType: blob.type || 'image/jpeg',
-            caption: cleanPrompt,
+            caption: trimmedSubject,
             modelUsed: 'pollinations-free',
             provider: 'Free Cloud AI',
           };
         }
       }
-      if (idx === 0 && [402, 429, 500, 502, 503, 504].includes(imgRes.status)) {
-        await new Promise((r) => setTimeout(r, 3500));
+      if (attempt === 0 && [402, 429, 500, 502, 503, 504].includes(imgRes.status)) {
+        await new Promise((r) => setTimeout(r, 4000));
         continue;
       }
     } catch {
       clearTimeout(timer);
-      if (idx === 0) await new Promise((r) => setTimeout(r, 2500));
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 3000));
     }
   }
+
+  // Fallback 1: Wikimedia / Wikipedia real photograph match (exact real-world subjects)
+  const wikiImg = await fetchWikipediaImageFallback(trimmedSubject);
+  if (wikiImg) return wikiImg;
 
   // Fallback 1: compact AI-generated SVG illustration rasterized to PNG (when Pollinations image node returns 503)
   try {

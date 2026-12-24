@@ -406,10 +406,10 @@ const actions = {
     const wantsImage =
       Boolean(options.generateImage) ||
       (attachments.length === 0 &&
-        /^(?:can\s+you\s+|could\s+you\s+|please\s+)*(?:generate|create|draw|paint|make|design|render)\s+(?:an?\s+|the\s+|me\s+an?\s+)?(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|diagram)\b/i.test(
+        /^(?:(?:can|could|would)\s+you\s+|please\s+|i\s+(?:want|need)\s+)*(?:(?:generate|create|draw|paint|make|design|render|show|give|get)\s+)?(?:me\s+)?(?:an?\s+|the\s+|some\s+|exact\s+|real\s+|high[\s-]+quality\s+|hd\s+)*(?:image|picture|photo|photograph|illustration|artwork|poster|logo|wallpaper|diagram|pic)\b/i.test(
           cleanText
         ) &&
-        !/\b(html|css|python|javascript|code|svg)\b/i.test(cleanText));
+        !/\b(html|css|python|javascript|code|svg|ocr|scan)\b/i.test(cleanText));
 
     const wantsPdf =
       !wantsImage &&
