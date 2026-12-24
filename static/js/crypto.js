@@ -17,6 +17,8 @@ const IDB_VERSION = 1;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 let cachedMlKem768 = null;
+let cachedMlDsa65 = null;
+let cachedSlhDsa128f = null;
 
 async function loadMlKem768() {
   if (cachedMlKem768) return cachedMlKem768;
@@ -33,6 +35,36 @@ async function loadMlKem768() {
   const cdnMod = await import('https://esm.sh/@noble/post-quantum@0.4.1/es2022/ml-kem.bundle.mjs');
   cachedMlKem768 = cdnMod.ml_kem768;
   return cachedMlKem768;
+}
+
+async function loadMlDsa65() {
+  if (cachedMlDsa65) return cachedMlDsa65;
+  try {
+    const localUrl = new URL('./js/vendor/ml-dsa.js', document.baseURI || window.location.href).href;
+    const mod = await import(localUrl);
+    if (mod?.ml_dsa65) {
+      cachedMlDsa65 = mod.ml_dsa65;
+      return cachedMlDsa65;
+    }
+  } catch {}
+  const cdnMod = await import('https://esm.sh/@noble/post-quantum@0.4.1/es2022/ml-dsa.bundle.mjs');
+  cachedMlDsa65 = cdnMod.ml_dsa65;
+  return cachedMlDsa65;
+}
+
+async function loadSlhDsa128f() {
+  if (cachedSlhDsa128f) return cachedSlhDsa128f;
+  try {
+    const localUrl = new URL('./js/vendor/slh-dsa.js', document.baseURI || window.location.href).href;
+    const mod = await import(localUrl);
+    if (mod?.slh_dsa_sha2_128f) {
+      cachedSlhDsa128f = mod.slh_dsa_sha2_128f;
+      return cachedSlhDsa128f;
+    }
+  } catch {}
+  const cdnMod = await import('https://esm.sh/@noble/post-quantum@0.4.1/es2022/slh-dsa.bundle.mjs');
+  cachedSlhDsa128f = cdnMod.slh_dsa_sha2_128f;
+  return cachedSlhDsa128f;
 }
 
 export function bufToB64(buf) {
@@ -120,6 +152,14 @@ async function idbClearAll() {
 
 export async function getMlKem768() {
   return loadMlKem768();
+}
+
+export async function getMlDsa65() {
+  return loadMlDsa65();
+}
+
+export async function getSlhDsa128f() {
+  return loadSlhDsa128f();
 }
 
 export async function initializeQuantumVault(masterPassphrase, saltB64 = null) {
