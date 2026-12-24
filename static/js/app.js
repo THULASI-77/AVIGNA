@@ -637,8 +637,8 @@ const actions = {
     state.ui.dictatingToChat = false;
     state.ui.voiceError = '';
 
-    if (!state.settings.apiKey) {
-      const tip = 'Voice audio upload needs a Gemini key — use Browser Voice or type your message below (Free Cloud AI replies & speaks!).';
+    if (!state.settings.apiKey && !state.settings.proxyUrl) {
+      const tip = 'Voice audio upload needs a Gemini key or Proxy URL — use Browser Voice or type your message below (Free Cloud AI replies & speaks!).';
       state.ui.voiceError = tip;
       toast(tip);
       voice.setState('idle');
@@ -646,15 +646,15 @@ const actions = {
       return;
     }
 
-    const activeGeminiModel = (state.settings.model || '').toLowerCase().startsWith('gpt-')
-      ? 'gemini-3.5-flash-lite'
-      : state.settings.model || 'gemini-3.5-flash-lite';
+    const rawModel = (state.settings.model || '').trim();
+    const activeGeminiModel = /^gemini-/i.test(rawModel) ? rawModel : 'gemini-3.5-flash-lite';
 
     if (wasDictating) {
       voice.setState('thinking');
       try {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
+          proxyUrl: state.settings.proxyUrl,
           model: activeGeminiModel,
           messages: [
             {
@@ -687,6 +687,7 @@ const actions = {
     try {
       const res = await generateAIResponse({
         apiKey: state.settings.apiKey,
+        proxyUrl: state.settings.proxyUrl,
         model: activeGeminiModel,
         messages: [
           {

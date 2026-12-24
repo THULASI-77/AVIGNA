@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://thulasi-77.github.io/AVIGNA/sitemap.xml
