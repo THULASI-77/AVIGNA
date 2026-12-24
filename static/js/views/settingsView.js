@@ -52,6 +52,17 @@ export function renderSettingsView(container, ctx) {
               <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI ChatGPT GPT-6.3 Astra)</option>
             </select>
           </div>
+          <div id="webgpu-guide-box" style="padding:10px 12px;border-radius:10px;border:1px solid rgba(56,189,248,0.28);background:rgba(56,189,248,0.08);font-size:0.79rem;line-height:1.45;color:var(--text-secondary);">
+            <div style="font-weight:700;color:var(--text-primary);margin-bottom:4px;">
+              ${navigator.gpu ? '⚡ WebGPU Detected on This Browser (Offline AI Supported)' : 'ℹ️ WebGPU Unavailable Here — Using Free Cloud AI Automatically'}
+            </div>
+            <div>
+              <strong>How to use Built-In WebGPU AI (Zero API Key, Offline):</strong><br/>
+              1. Pick <strong>Built-In WebGPU AI (Qwen 2.5 0.5B or Llama 3.2 1B)</strong> above and click <strong>Save Encrypted AI Config</strong>.<br/>
+              2. Ask a question in <strong>AI Chatbot</strong> — first load downloads &amp; caches the model in your browser GPU; later chats run 100% locally offline.<br/>
+              3. <em>On mobile Chrome without WebGPU:</em> keep <strong>Free Cloud AI</strong> selected (or enable <code>chrome://flags/#enable-unsafe-webgpu</code> on supported Android devices).
+            </div>
+          </div>
           <div>
             <label class="field-label" for="set-model-custom">Or Custom Model ID (Optional override)</label>
             <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.8-flash or webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC" value="${['free-cloud','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra','webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC','webllm:Llama-3.2-1B-Instruct-q4f32_1-MLC','ollama:llama3.2'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />

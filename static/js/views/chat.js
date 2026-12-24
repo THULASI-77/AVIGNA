@@ -61,6 +61,13 @@ export function renderChat(container, ctx) {
             </small>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${
+              isWebLLM && navigator.gpu
+                ? `<span class="badge badge-emerald">⚡ WebGPU Offline AI Active</span>`
+                : navigator.gpu
+                  ? `<button type="button" id="chat-enable-webllm-btn" class="badge badge-cyan" style="border:none;cursor:pointer;" title="Switch to built-in offline WebGPU AI (downloads once to browser GPU)">⚡ Use WebGPU Offline AI</button>`
+                  : ''
+            }
             <button type="button" id="chat-web-search-btn" class="badge ${state.settings.webSearchEnabled !== false ? 'badge-emerald' : 'badge-amber'}" style="border:none;cursor:pointer;" title="Toggle real-time Google Search grounding">
               ${state.settings.webSearchEnabled !== false ? '🌐 Live Web Search: ON' : '🌐 Live Web Search: OFF'}
             </button>
