@@ -217,26 +217,185 @@ async function callOpenAIDirect({ apiKey, model, messages, systemInstruction }) 
   throw new Error(lastErr);
 }
 
-async function runFreeCloudImage(cleanPrompt) {
-  const imgRes = await fetch(
-    `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=768&height=768&nologo=true`
-  );
-  if (!imgRes.ok) {
-    throw new Error(`Free image generator unavailable (${imgRes.status}).`);
+function renderCanvasFallbackPng(promptText) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 768;
+  const ctx = canvas.getContext('2d');
+  let seed = 2166136261;
+  for (let i = 0; i < promptText.length; i++) {
+    seed ^= promptText.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
   }
-  const blob = await imgRes.blob();
-  const imageDataUrl = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to decode generated image.'));
-    reader.readAsDataURL(blob);
-  });
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const h1 = Math.floor(rand() * 360);
+  const h2 = (h1 + 55 + Math.floor(rand() * 90)) % 360;
+  const h3 = (h2 + 60 + Math.floor(rand() * 90)) % 360;
+
+  const bg = ctx.createLinearGradient(0, 0, 768, 768);
+  bg.addColorStop(0, `hsl(${h1}, 55%, 12%)`);
+  bg.addColorStop(0.5, `hsl(${h2}, 60%, 18%)`);
+  bg.addColorStop(1, `hsl(${h3}, 55%, 10%)`);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 768, 768);
+
+  for (let i = 0; i < 18; i++) {
+    const x = rand() * 768;
+    const y = rand() * 768;
+    const r = 60 + rand() * 220;
+    const hue = [h1, h2, h3][i % 3];
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, `hsla(${hue}, 90%, 72%, 0.45)`);
+    g.addColorStop(1, `hsla(${hue}, 90%, 40%, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = `hsla(${h2}, 85%, 78%, 0.32)`;
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 10; i++) {
+    ctx.beginPath();
+    ctx.arc(384, 350, 48 + i * 28, rand() * Math.PI, rand() * Math.PI + Math.PI * 1.3);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = 'rgba(4, 6, 13, 0.58)';
+  ctx.fillRect(48, 610, 672, 108);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  ctx.strokeRect(48, 610, 672, 108);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('AVIGNA Local Art Studio (Cloud Image Busy Fallback)', 74, 648);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '18px sans-serif';
+  ctx.fillText(promptText.slice(0, 56), 74, 686);
+  return canvas.toDataURL('image/png');
+}
+
+async function svgMarkupToPngDataUrl(svgText) {
+  const match = String(svgText || '').match(/<svg[\s\S]*?<\/svg>/i);
+  if (!match) return null;
+  let svg = match[0];
+  if (!/xmlns=/.test(svg)) {
+    svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = 768;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, 768, 768);
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function runFreeCloudImage(cleanPrompt) {
+  const visualSubject = cleanPrompt
+    .replace(/^(?:can\s+you\s+|could\s+you\s+|please\s+)*(?:generate|create|draw|paint|make|design|render)\s+(?:an?\s+|the\s+|me\s+an?\s+)?(?:image|picture|photo|illustration|artwork|poster|logo|wallpaper|diagram)\s*(?:of|about|for)?\s*/i, '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim() || cleanPrompt;
+  const trimmedSubject = visualSubject.slice(0, 180);
+
+  const attemptSizes = [768, 512];
+  for (let idx = 0; idx < attemptSizes.length; idx++) {
+    const sz = attemptSizes[idx];
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 22000);
+    try {
+      const imgRes = await fetch(
+        `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}?width=${sz}&height=${sz}&nologo=true`,
+        { signal: ctrl.signal }
+      );
+      clearTimeout(timer);
+      if (imgRes.ok) {
+        const blob = await imgRes.blob();
+        if (blob.size > 500) {
+          const imageDataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Failed to decode generated image.'));
+            reader.readAsDataURL(blob);
+          });
+          return {
+            imageDataUrl,
+            mimeType: blob.type || 'image/jpeg',
+            caption: cleanPrompt,
+            modelUsed: 'pollinations-free',
+            provider: 'Free Cloud AI',
+          };
+        }
+      }
+      if (idx === 0 && [429, 500, 502, 503, 504].includes(imgRes.status)) {
+        await new Promise((r) => setTimeout(r, 1800));
+        continue;
+      }
+    } catch {
+      clearTimeout(timer);
+      if (idx === 0) await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+
+  // Fallback 1: compact AI-generated SVG illustration rasterized to PNG (when Pollinations image node returns 503)
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    const svgRes = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai',
+        messages: [
+          {
+            role: 'system',
+            content: 'Return ONLY a compact standalone <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 768" width="768" height="768"> illustration (<=10 elements, linearGradient background, clean vector art). No markdown.',
+          },
+          { role: 'user', content: trimmedSubject },
+        ],
+      }),
+    });
+    clearTimeout(timer);
+    if (svgRes.ok) {
+      const svgJson = await svgRes.json().catch(() => ({}));
+      const rawSvg = svgJson?.choices?.[0]?.message?.content || '';
+      const pngDataUrl = await svgMarkupToPngDataUrl(rawSvg);
+      if (pngDataUrl) {
+        return {
+          imageDataUrl: pngDataUrl,
+          mimeType: 'image/png',
+          caption: `${cleanPrompt} (Vector AI Fallback — Cloud Image Server Busy)`,
+          modelUsed: 'svg-ai-fallback',
+          provider: 'AVIGNA Vector AI',
+        };
+      }
+    }
+  } catch {}
+
+  // Fallback 2: guaranteed local Canvas generative artwork (never throws 503)
   return {
-    imageDataUrl,
-    mimeType: blob.type || 'image/jpeg',
-    caption: cleanPrompt,
-    modelUsed: 'pollinations-free',
-    provider: 'Free Cloud AI',
+    imageDataUrl: renderCanvasFallbackPng(trimmedSubject),
+    mimeType: 'image/png',
+    caption: `${cleanPrompt} (Local Art Fallback — Free Image Server Temporarily Busy 503)`,
+    modelUsed: 'local-canvas-art',
+    provider: 'AVIGNA Local Art Studio',
   };
 }
 
