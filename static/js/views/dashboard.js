@@ -27,7 +27,7 @@ export function renderDashboard(container, ctx) {
         </div>
         <h1 class="hero-greeting">${getGreeting()}, ${escapeHtml(userName)}</h1>
         <p class="hero-tagline">
-          <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks &amp; keys are protected with <strong>AES-256-GCM</strong>.
+          <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks &amp; keys are protected with <strong>Quantum-Safe Kyber-768 + AES-256-GCM encryption</strong>.
         </p>
         <div class="dash-starter-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
           <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Summarize my day and organize my top priorities.">✨ Summarize my day</button>
@@ -38,10 +38,6 @@ export function renderDashboard(container, ctx) {
         <form id="dash-quick-chat-form" class="hero-prompt-row">
           <input id="dash-quick-input" type="text" class="glass-input" placeholder="Ask AVIGNA anything, or give a command..." required />
           <button type="submit" class="btn btn-primary">Ask AVIGNA</button>
-          <button type="button" id="dash-voice-btn" class="btn btn-outline-cyan">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-            <span>Voice Activate</span>
-          </button>
         </form>
       </div>
       <div class="ai-orb ai-orb-lg brand-orb-emblem" data-state="idle">

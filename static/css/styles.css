@@ -611,6 +611,7 @@ input, textarea, .glass-input, .glass-textarea, .code-editor,
 .views-container {
   flex: 1;
   overflow-y: auto;
+  padding-top: 16px;
   padding-right: 4px;
 }
 .view { display: none; animation: fadeIn 0.22s ease; }
