@@ -57,6 +57,16 @@ function isModelUnavailableError(msg = '', status = 0) {
   const low = String(msg).toLowerCase();
   return (
     isQuotaOrBillingError(msg, status) ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    low.includes('high demand') ||
+    low.includes('overloaded') ||
+    low.includes('unavailable') ||
+    low.includes('try again later') ||
+    low.includes('temporarily') ||
+    low.includes('resource exhausted') ||
     low.includes('no longer available') ||
     low.includes('not found') ||
     low.includes('not supported') ||
@@ -600,13 +610,24 @@ async function runFreeCloudAI({ messages, systemInstruction, taskType = 'chat' }
   };
   let { res, parsed } = await invoke();
   if (!res.ok && (res.status === 429 || res.status >= 500)) {
-    await new Promise((r) => setTimeout(r, 2500));
+    await new Promise((r) => setTimeout(r, 1500));
     ({ res, parsed } = await invoke());
   }
-  if (!res.ok) throw new Error(parsed?.error?.message || `Free Cloud AI error (${res.status})`);
-  const text = parsed?.choices?.[0]?.message?.content || '';
-  if (!text.trim()) throw new Error('Empty response from Free Cloud AI');
-  return text.trim();
+  if (res.ok) {
+    const text = parsed?.choices?.[0]?.message?.content || '';
+    if (text.trim()) return text.trim();
+  }
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  const promptText = typeof lastUser?.content === 'string' ? lastUser.content : String(lastUser?.parts?.[0]?.text || '');
+  if (promptText.trim()) {
+    const compact = `${systemInstruction ? `${String(systemInstruction).slice(0, 300)}\n\n` : ''}${promptText.trim()}`;
+    const getRes = await fetch(`https://text.pollinations.ai/${encodeURIComponent(compact.slice(0, 1800))}`);
+    if (getRes.ok) {
+      const getText = await getRes.text();
+      if (getText && !getText.trim().startsWith('{')) return getText.trim();
+    }
+  }
+  throw new Error(parsed?.error?.message || `Free Cloud AI error (${res.status})`);
 }
 
 let webllmEngineCache = { modelId: '', engine: null };
@@ -797,6 +818,26 @@ export async function generateAIResponse({
     };
   }
 
+  async function fallbackAfterProviderOutage() {
+    try {
+      const cloudText = await runFreeCloudAI({ messages, systemInstruction, taskType });
+      if (cloudText) return { text: cloudText, engine: 'free-cloud' };
+    } catch {}
+    const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+    if (taskType === 'chat' && lastUserMsg) {
+      const freeResult = await fetchFreeInstantContext(lastUserMsg);
+      if (freeResult) return { text: freeResult, engine: 'free-web' };
+    }
+    return {
+      text: runLocalFallback({ prompt: lastUserMsg, userName, memories, memoryEnabled, taskType, meta }),
+      engine: 'local',
+    };
+  }
+
+  if (selectedModel.toLowerCase() === 'free-cloud') {
+    return await fallbackAfterProviderOutage();
+  }
+
   if (isOpenAI && cleanOpenAIKey) {
     const oaiOnly = messages.map(toOpenAIMessage);
     const oaiMessages = [{ role: 'system', content: systemInstruction }, ...oaiOnly];
@@ -824,7 +865,7 @@ export async function generateAIResponse({
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (isModelUnavailableError(data.error)) {
+        if (isModelUnavailableError(data.error, res.status)) {
           const text = await callOpenAIDirect({
             apiKey: cleanOpenAIKey,
             model: 'gpt-4o-mini',
@@ -838,13 +879,23 @@ export async function generateAIResponse({
       return { text: data.text || '(Empty response from OpenAI)', engine: 'openai' };
     } catch (err) {
       if (err instanceof TypeError) {
-        const text = await callOpenAIDirect({
-          apiKey: cleanOpenAIKey,
-          model: selectedModel,
-          messages: oaiOnly,
-          systemInstruction,
-        });
-        return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
+        try {
+          const text = await callOpenAIDirect({
+            apiKey: cleanOpenAIKey,
+            model: selectedModel,
+            messages: oaiOnly,
+            systemInstruction,
+          });
+          return { text: text || '(Empty response from OpenAI)', engine: 'openai' };
+        } catch (directErr) {
+          if (isModelUnavailableError(directErr?.message)) {
+            return await fallbackAfterProviderOutage();
+          }
+          throw directErr;
+        }
+      }
+      if (isModelUnavailableError(err?.message)) {
+        return await fallbackAfterProviderOutage();
       }
       throw err;
     }
@@ -905,15 +956,25 @@ export async function generateAIResponse({
       };
     } catch (err) {
       if (err instanceof TypeError) {
-        const text = await callGeminiDirect({
-          apiKey: cleanGeminiKey,
-          model: geminiModel,
-          contents,
-          systemInstruction,
-          generationConfig,
-          tools,
-        });
-        return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
+        try {
+          const text = await callGeminiDirect({
+            apiKey: cleanGeminiKey,
+            model: geminiModel,
+            contents,
+            systemInstruction,
+            generationConfig,
+            tools,
+          });
+          return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
+        } catch (directErr) {
+          if (isModelUnavailableError(directErr?.message)) {
+            return await fallbackAfterProviderOutage();
+          }
+          throw directErr;
+        }
+      }
+      if (isModelUnavailableError(err?.message)) {
+        return await fallbackAfterProviderOutage();
       }
       throw err;
     }
