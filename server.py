@@ -16,6 +16,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
@@ -231,6 +232,15 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                     "records": [dict(r) for r in records],
                 },
             )
+            return
+
+        if path == "/api/websearch":
+            q = (qs.get("q", [""])[0] or "").strip()
+            if not q:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing query"})
+                return
+            items = self._fetch_live_news(q)
+            self._send_json(HTTPStatus.OK, {"query": q, "results": items})
             return
 
         self._serve_static(path)
@@ -463,9 +473,9 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                 p["tools"] = tools
             return p
 
-        def is_model_err(msg: str) -> bool:
+        def is_model_or_quota_err(code: int, msg: str) -> bool:
             low = msg.lower()
-            return any(
+            return code == 429 or any(
                 k in low
                 for k in (
                     "no longer available",
@@ -474,18 +484,31 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                     "does not exist",
                     "invalid model",
                     "deprecated",
+                    "quota",
+                    "billing",
+                    "exceeded",
+                    "limit: 0",
                 )
             )
 
-        def call_model(target_model: str, use_tools: bool = True) -> tuple[int, dict]:
+        def call_model(target_model: str, use_tools: bool = True, live_news: list | None = None) -> tuple[int, dict]:
             safe_model = "".join(ch for ch in target_model if ch.isalnum() or ch in ("-", "."))
             endpoint = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{safe_model}:generateContent?key={urllib.parse.quote(api_key)}"
             )
+            payload_obj = build_payload(use_tools)
+            if live_news:
+                news_lines = "\n".join(
+                    f"- {it['title']} ({it.get('pubDate', '')}) — {it['link']}"
+                    for it in live_news
+                )
+                extra = f"\n\n[Live Web News Headlines for this query ({utc_now()}):\n{news_lines}\nUse these live headlines when answering current-events questions.]"
+                si_parts = payload_obj.setdefault("systemInstruction", {"parts": [{"text": ""}]})["parts"]
+                si_parts[0]["text"] = str(si_parts[0].get("text", "")) + extra
             req = urllib.request.Request(
                 endpoint,
-                data=json.dumps(build_payload(use_tools)).encode("utf-8"),
+                data=json.dumps(payload_obj).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -494,7 +517,7 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                     raw = resp.read().decode("utf-8")
                     parsed = json.loads(raw)
                     text = ""
-                    sources = []
+                    sources = list(live_news or [])
                     candidates = parsed.get("candidates") or []
                     if candidates:
                         parts = candidates[0].get("content", {}).get("parts") or []
@@ -521,25 +544,56 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                     msg = err_body
                 return err.code, {"error": msg}
 
+        def extract_last_user_text() -> str:
+            for m in reversed(contents):
+                if m.get("role") == "user":
+                    return " ".join(p.get("text", "") for p in (m.get("parts") or []) if p.get("text")).strip()
+            return ""
+
         try:
             candidates = []
-            for m in [model, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]:
+            for m in [model, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]:
                 if m and m not in candidates:
                     candidates.append(m)
             code, res_body = HTTPStatus.BAD_REQUEST, {"error": "No Gemini models available"}
+            cached_news = None
             for m in candidates:
                 code, res_body = call_model(m, use_tools=bool(tools))
                 if code != HTTPStatus.OK and tools:
                     err_low = str(res_body.get("error", "")).lower()
-                    if any(w in err_low for w in ("tool", "search", "grounding")):
-                        code, res_body = call_model(m, use_tools=False)
+                    if code == 429 or any(w in err_low for w in ("tool", "search", "grounding", "quota", "billing", "exceeded")):
+                        if cached_news is None:
+                            q = extract_last_user_text()
+                            cached_news = self._fetch_live_news(q) if q else []
+                        code, res_body = call_model(m, use_tools=False, live_news=cached_news)
                 if code == HTTPStatus.OK:
                     break
-                if not is_model_err(str(res_body.get("error", ""))):
+                if not is_model_or_quota_err(code, str(res_body.get("error", ""))):
                     break
             self._send_json(code, res_body)
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Gemini connection error: {exc}"})
+
+    def _fetch_live_news(self, query: str) -> list:
+        try:
+            clean_q = " ".join(query.split())[:140]
+            if not clean_q:
+                return []
+            url = f"https://news.google.com/rss/search?q={urllib.parse.quote(clean_q)}&hl=en-IN&gl=IN&ceid=IN:en"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                xml_bytes = resp.read()
+            root = ET.fromstring(xml_bytes)
+            out = []
+            for item in root.findall(".//item")[:5]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                pub = (item.findtext("pubDate") or "").strip()
+                if title and link:
+                    out.append({"title": title, "uri": link, "link": link, "pubDate": pub})
+            return out
+        except Exception:
+            return []
 
     def _handle_openai_proxy(self, data: dict) -> None:
         api_key = (data.get("apiKey") or "").strip()

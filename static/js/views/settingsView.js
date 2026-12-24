@@ -40,11 +40,11 @@ export function renderSettingsView(container, ctx) {
           <div>
             <label class="field-label" for="aiModelSelect">Active AI Model</label>
             <select id="aiModelSelect" class="glass-select">
-              <option value="gemini-3.8-flash" ${s.model === 'gemini-3.8-flash' ? 'selected' : ''}>gemini-3.8-flash (Latest Gemini + Live Search)</option>
+              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Free Tier Recommended)</option>
+              <option value="gemini-3.8-flash" ${s.model === 'gemini-3.8-flash' ? 'selected' : ''}>gemini-3.8-flash (Free Tier Text • Flagship Flash)</option>
               <option value="gemini-3.6-flash" ${s.model === 'gemini-3.6-flash' ? 'selected' : ''}>gemini-3.6-flash (Fast Reasoning)</option>
-              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Google AI Studio Free Tier)</option>
-              <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon)</option>
-              <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen)</option>
+              <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon — Paid Tier Only)</option>
+              <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen — Paid Tier Only)</option>
               <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI ChatGPT GPT-6.3 Astra)</option>
             </select>
           </div>

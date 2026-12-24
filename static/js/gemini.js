@@ -39,9 +39,24 @@ export function buildSystemPrompt({ userName, memories, memoryEnabled, modePromp
   return parts.join('\n\n');
 }
 
-function isModelUnavailableError(msg = '') {
+let googleSearchPaidBlocked = false;
+
+function isQuotaOrBillingError(msg = '', status = 0) {
   const low = String(msg).toLowerCase();
   return (
+    status === 429 ||
+    low.includes('quota') ||
+    low.includes('exceeded') ||
+    low.includes('limit: 0') ||
+    low.includes('billing') ||
+    low.includes('rate limit')
+  );
+}
+
+function isModelUnavailableError(msg = '', status = 0) {
+  const low = String(msg).toLowerCase();
+  return (
+    isQuotaOrBillingError(msg, status) ||
     low.includes('no longer available') ||
     low.includes('not found') ||
     low.includes('not supported') ||
@@ -133,15 +148,23 @@ async function callGeminiDirect({ apiKey, model, contents, systemInstruction, ge
     return { res, parsed };
   };
 
-  const candidates = [model, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(
+  const candidates = [model, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'].filter(
     (v, i, arr) => v && arr.indexOf(v) === i
   );
   let lastErr = 'Gemini API request failed';
   for (const m of candidates) {
-    let { res, parsed } = await invoke(m, Boolean(tools));
-    if (!res.ok && tools) {
-      const msgLow = String(parsed?.error?.message || '').toLowerCase();
-      if (msgLow.includes('tool') || msgLow.includes('search') || msgLow.includes('grounding')) {
+    const allowTools = Boolean(tools) && !googleSearchPaidBlocked;
+    let { res, parsed } = await invoke(m, allowTools);
+    if (!res.ok && allowTools) {
+      const msg = String(parsed?.error?.message || '');
+      const msgLow = msg.toLowerCase();
+      if (
+        isQuotaOrBillingError(msg, res.status) ||
+        msgLow.includes('tool') ||
+        msgLow.includes('search') ||
+        msgLow.includes('grounding')
+      ) {
+        if (isQuotaOrBillingError(msg, res.status)) googleSearchPaidBlocked = true;
         ({ res, parsed } = await invoke(m, false));
       }
     }
@@ -153,7 +176,7 @@ async function callGeminiDirect({ apiKey, model, contents, systemInstruction, ge
       return formatGroundedReply(text, sources);
     }
     lastErr = parsed?.error?.message || `Gemini API error (${res.status})`;
-    if (!isModelUnavailableError(lastErr)) break;
+    if (!isModelUnavailableError(lastErr, res.status)) break;
   }
   throw new Error(lastErr);
 }
@@ -390,7 +413,7 @@ export async function generateAIResponse({
     }));
     const generationConfig = { temperature: 0.7, maxOutputTokens: 8192 };
     const useSearch = webSearch && taskType !== 'study-quiz' && taskType !== 'study-flashcards';
-    const tools = useSearch ? [{ googleSearch: {} }] : null;
+    const tools = useSearch && !googleSearchPaidBlocked ? [{ googleSearch: {} }] : null;
 
     try {
       const res = await fetch('./api/gemini', {
@@ -419,14 +442,14 @@ export async function generateAIResponse({
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (isModelUnavailableError(data.error)) {
+        if (isModelUnavailableError(data.error, res.status)) {
           const text = await callGeminiDirect({
             apiKey: cleanGeminiKey,
             model: 'gemini-3.5-flash-lite',
             contents,
             systemInstruction,
             generationConfig,
-            tools,
+            tools: null,
           });
           return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
         }
