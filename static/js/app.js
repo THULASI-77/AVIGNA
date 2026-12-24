@@ -81,7 +81,7 @@ const state = {
 function updateWebGpuBadges() {
   const ready = state.ui.webGpuReady;
   const label = `🇯🇵 WebGPU Edge AI: ${state.ui.webGpuEdgeStatus}`;
-  document.querySelectorAll('.webgpu-status-badge, #webgpu-status-badge').forEach((el) => {
+  document.querySelectorAll('.webgpu-status-badge, #webgpu-status-badge, #webgpu-badge').forEach((el) => {
     el.textContent = label;
     el.style.background = ready ? '#ecfdf5' : '#fffbeb';
     el.style.color = ready ? '#065f46' : '#92400e';
