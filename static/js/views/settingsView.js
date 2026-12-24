@@ -245,7 +245,7 @@ export function renderSettingsView(container, ctx) {
     a.download = `avigna-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    actions.toast('Encrypted backup downloaded.');
+    actions.toast('ML-DSA-65 signed encrypted backup downloaded.');
   });
 
   container.querySelector('#settings-import-file')?.addEventListener('change', async (e) => {

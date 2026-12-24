@@ -1,4 +1,4 @@
-import { AvignaVault, uid, getMlDsa65, bufToB64 } from './crypto.js';
+import { AvignaVault, uid } from './crypto.js';
 import { generateAIResponse, generateAIImage } from './gemini.js';
 import { escapeHtml, downloadMarkdownAsPdf } from './markdown.js';
 import { JarvisVoiceEngine } from './voice.js';
@@ -1086,20 +1086,6 @@ async function boot() {
   document.getElementById('sidebar-export-btn')?.addEventListener('click', async () => {
     try {
       const data = await vault.exportBackup();
-      const canonicalBytes = new TextEncoder().encode(JSON.stringify({ vault: data.vault, records: data.records }));
-      const hashBuf = await crypto.subtle.digest('SHA-256', canonicalBytes);
-      const integrityHash = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-      const dsa = await getMlDsa65();
-      const dsaKeys = dsa.keygen();
-      const sigBytes = dsa.sign(dsaKeys.secretKey, canonicalBytes);
-      data.securityMetadata = {
-        encryption: 'ML-KEM-768 + AES-256-GCM',
-        signatureAlgorithm: 'ML-DSA-65',
-        integrityHash: `sha256:${integrityHash}`,
-        signature: bufToB64(sigBytes),
-        publicKey: bufToB64(dsaKeys.publicKey),
-        signedAt: new Date().toISOString(),
-      };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

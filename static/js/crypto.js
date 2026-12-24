@@ -677,20 +677,41 @@ export class AvignaVault {
 
   async exportBackup() {
     const useBackend = await this.detectBackend();
+    let data;
     if (useBackend) {
       const res = await fetch('./api/export');
       if (!res.ok) throw new Error('Export failed');
-      return res.json();
+      data = await res.json();
+    } else {
+      const vaultMeta = await idbGet('meta', 1);
+      const records = await idbGetAll('records');
+      data = {
+        app: 'AVIGNA_ENCRYPTED_BACKUP',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        vault: vaultMeta,
+        records,
+      };
     }
-    const vaultMeta = await idbGet('meta', 1);
-    const records = await idbGetAll('records');
-    return {
-      app: 'AVIGNA_ENCRYPTED_BACKUP',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      vault: vaultMeta,
-      records,
+
+    const canonicalBytes = enc.encode(JSON.stringify({ vault: data.vault, records: data.records }));
+    const hashBuf = await crypto.subtle.digest('SHA-256', canonicalBytes);
+    const integrityHash = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    const dsa = await loadMlDsa65();
+    const dsaKeys = dsa.keygen();
+    const sigBytes = dsa.sign(dsaKeys.secretKey, canonicalBytes);
+
+    data.securityMetadata = {
+      encryption: 'ML-KEM-768 + AES-256-GCM',
+      signatureAlgorithm: 'ML-DSA-65',
+      integrityHash: `sha256:${integrityHash}`,
+      signature: bufToB64(sigBytes),
+      publicKey: bufToB64(dsaKeys.publicKey),
+      signedAt: new Date().toISOString(),
     };
+    return data;
   }
 
   async importBackup(json) {
