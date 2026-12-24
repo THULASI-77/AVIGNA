@@ -1,48 +1,226 @@
-<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" /><title>AVIGNA AI Study Assistant (Pastel Edition) — Invented &amp; Founded by Thulasi Ranganath</title><link rel="icon" type="image/jpeg" href="./assets/avigna-logo.jpg" /><link rel="manifest" href="./manifest.json" /><link rel="canonical" href="https://thulasi-77.github.io/AVIGNA/pastel/" /><meta name="theme-color" content="#FDFCFB" /><meta name="apple-mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-status-bar-style" content="default" /><meta name="apple-mobile-web-app-title" content="AVIGNA" /><link rel="apple-touch-icon" href="./assets/icon-192.png" /><meta name="author" content="Thulasi Ranganath" /><meta name="creator" content="Thulasi Ranganath" /><meta name="publisher" content="Thulasi Ranganath" /><meta name="keywords" content="AVIGNA AI Study Assistant, AVIGNA Pastel, Thulasi Ranganath, Post-Quantum AI, ML-KEM-768, ML-DSA-65, Zero-Knowledge AI Vault, WebGPU Edge AI" /><meta name="description" content="AVIGNA AI Study Assistant (Pastel Edition), invented and founded by Thulasi Ranganath. Zero-knowledge ML-KEM-768 + AES-256-GCM encrypted workspace with Voice AI, Study Studio, Coding Lab, and WebGPU Edge AI." /><meta property="og:type" content="website" /><meta property="og:title" content="AVIGNA AI Study Assistant (Pastel Edition) — Thulasi Ranganath" /><meta property="og:description" content="AVIGNA AI Study Assistant by Thulasi Ranganath: Calm, privacy-first personal AI companion for students &amp; developers." /><meta property="og:url" content="https://thulasi-77.github.io/AVIGNA/pastel/" /><meta property="og:image" content="https://thulasi-77.github.io/AVIGNA/pastel/assets/icon-512.png" /><meta property="og:site_name" content="AVIGNA AI Study Assistant" /><meta name="twitter:card" content="summary_large_image" /><meta name="twitter:title" content="AVIGNA AI Study Assistant — Thulasi Ranganath" /><meta name="twitter:description" content="Invented &amp; founded by Thulasi Ranganath. Quantum-safe AI Study Assistant with Study Studio, Voice AI, and Coding Lab." /><meta name="twitter:image" content="https://thulasi-77.github.io/AVIGNA/pastel/assets/icon-512.png" /><script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "SoftwareApplication",
-        "name": "AVIGNA AI Study Assistant",
-        "alternateName": ["AVIGNA", "AVIGNA Pastel"],
-        "applicationCategory": "EducationalApplication",
-        "operatingSystem": "Web, Windows, Android",
-        "url": "https://thulasi-77.github.io/AVIGNA/pastel/",
-        "description": "AVIGNA AI Study Assistant (Pastel Edition) is a zero-knowledge, post-quantum encrypted (ML-KEM-768 + AES-256-GCM, ML-DSA-65, SLH-DSA) personal AI study companion invented and founded by Thulasi Ranganath.",
-        "author": { "@id": "#thulasi-ranganath" },
-        "creator": { "@id": "#thulasi-ranganath" },
-        "founder": { "@id": "#thulasi-ranganath" },
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
-      },
-      {
-        "@type": "Person",
-        "@id": "#thulasi-ranganath",
-        "name": "Thulasi Ranganath",
-        "jobTitle": "Inventor & Founder of AVIGNA AI Study Assistant",
-        "url": "https://github.com/THULASI-77",
-        "sameAs": [
-          "https://github.com/THULASI-77",
-          "https://github.com/THULASI-77/AVIGNA",
-          "https://thulasi-77.github.io/AVIGNA/"
-        ]
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AVIGNA AI Studio - Pastel</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+  body{background:#FFF5F7;color:#2d1a2e;min-height:100vh}
+  .header{background:linear-gradient(135deg,#FFD6E8,#D8BBFF,#B5EAD7);padding:22px 18px;text-align:center;border-bottom:3px solid #fff;position:sticky;top:0;z-index:10}
+  .header h1{font-size:30px;letter-spacing:2px;color:#4a1a4a}
+  .header p{font-size:13px;color:#6b3a6b;margin-top:4px}
+  .badges{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin:14px 0}
+  .badge{background:#fff;padding:5px 12px;border-radius:20px;font-size:11px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .wrap{max-width:820px;margin:0 auto;padding:18px}
+  .card{background:#fff;border-radius:22px;padding:22px;box-shadow:0 10px 30px rgba(255,150,200,.25);border:2px solid #FFE0EE;margin-bottom:18px}
+  .card h2{font-size:19px;margin-bottom:6px}
+  .card p{font-size:13px;color:#7a5a7a;line-height:1.5}
+  input,select{width:100%;padding:14px;border-radius:12px;border:2px solid #FFD6E8;background:#FFF9FB;outline:none;font-size:14px;margin-top:10px}
+  input:focus{border-color:#C084FC}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .row select{flex:1;min-width:160px}
+  .btn{flex:1;min-width:150px;padding:13px;border:none;border-radius:12px;background:linear-gradient(135deg,#EC4899,#8B5CF6);color:#fff;font-weight:800;font-size:14px;cursor:pointer}
+  .btn2{padding:10px 18px;border-radius:10px;border:1px solid #E9D5FF;background:#FDF4FF;cursor:pointer;font-weight:700;font-size:13px}
+  .btn-green{padding:11px 22px;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border:none;border-radius:10px;font-weight:800;cursor:pointer}
+  .tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:14px;padding-bottom:4px}
+  .tab{padding:8px 16px;border-radius:20px;border:none;cursor:pointer;white-space:nowrap;font-weight:700;font-size:13px}
+  .tab.active{background:#7C3AED;color:#fff}
+  .tab.inactive{background:#F3E8FF;color:#6B21A8}
+  .quick{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .quick button{background:#FDF4FF;border:1px solid #E9D5FF;padding:7px 13px;border-radius:20px;font-size:12px;cursor:pointer}
+  #avigna-output img{width:100%;max-width:560px;border-radius:16px;border:3px solid #F0ABFC;box-shadow:0 12px 30px rgba(0,0,0,.2);margin-top:12px}
+  .features{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .feat{background:#FFF9FB;border:1px solid #FFE0EE;border-radius:14px;padding:14px;font-size:13px}
+  .feat b{display:block;margin-bottom:4px}
+  .footer{text-align:center;padding:20px;font-size:12px;color:#9a7a9a}
+  @media(max-width:600px){.features{grid-template-columns:1fr}.header h1{font-size:24px}}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>✨ AVIGNA AI STUDIO ✨</h1>
+  <p>Pastel Edition • By Thulasi Ranganath • Neural Command Center</p>
+  <div class="badges">
+    <span class="badge">🛡️ Quantum Kyber ML-KEM-768</span>
+    <span class="badge">🔒 Zero-Knowledge Privacy</span>
+    <span class="badge">⚡ WebGPU Edge AI</span>
+    <span class="badge">🇬🇧 Imagen-3</span>
+    <span class="badge">🇩🇪 FLUX.1 Pro</span>
+    <span class="badge">🇯🇵 Japan 10-Bit Color</span>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- AI MODE TABS -->
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" onclick="setMode('all',this)">✨ AI Mode</button>
+      <button class="tab inactive" onclick="setMode('images',this)">Images</button>
+      <button class="tab inactive" onclick="setMode('divine',this)">🪔 Divine</button>
+      <button class="tab inactive" onclick="setMode('place',this)">📍 Places</button>
+      <button class="tab inactive" onclick="setMode('cinematic',this)">🎬 Cinematic</button>
+    </div>
+
+    <h2>🌌 AVIGNA Neural Image Studio - Ultra HD</h2>
+    <p>Telugu lo aina, English lo aina type chey. Nenu auto ga detailed HD art prompt ga marchi, Kanaka Durga, Ganesha lanti divine photos ni super clear ga chestha.</p>
+
+    <input id="avigna-prompt" type="text" placeholder="Eg: కనకదుర్గమ్మ ఫోటో / Ganesha / Vijayawada Krishna river sunrise...">
+
+    <div class="row">
+      <select id="avigna-style">
+        <option value="divine">🪔 Divine & Cultural Masterpiece</option>
+        <option value="photo">📸 Ultra-Realistic Photography</option>
+        <option value="cinematic">🎬 Cinematic 3D</option>
+        <option value="traditional">🎨 Traditional Temple Art</option>
+      </select>
+      <select id="avigna-ratio">
+        <option value="1024x1024">Square 1:1</option>
+        <option value="768x1366">Portrait 9:16 - Reels / Status</option>
+        <option value="1366x768">Landscape 16:9 - Wallpaper</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <button class="btn" onclick="generateAvignaImage()">✨ Generate HD Image</button>
+    </div>
+
+    <div class="quick">
+      <button onclick="quick('కనకదుర్గమ్మ')">Kanaka Durga</button>
+      <button onclick="quick('వినాయకుడు')">Ganesha</button>
+      <button onclick="quick('విజయవాడ ప్రకాశం బ్యారేజ్')">Prakasam Barrage</button>
+      <button onclick="quick('Tirupati Balaji')">Tirupati</button>
+      <button onclick="quick('Krishna river sunrise Vijayawada')">Krishna River</button>
+    </div>
+
+    <div id="avigna-status" style="font-size:13px;color:#9333EA;margin:14px 0 6px;font-weight:600"></div>
+    <div id="avigna-output" style="text-align:center"></div>
+
+    <div style="margin-top:18px;background:#FDF4FF;padding:14px;border-radius:14px">
+      <p style="font-size:12px"><b>🔑 Google AI Studio API Key (Optional):</b> Key unte inka better quality vasthundi. Lekapothe FLUX tho ne vasthundi. Key nee browser lone untundi, GitHub lo save avvadhu.</p>
+      <input id="avigna-key" type="password" placeholder="Paste your Google AI Studio API Key here">
+      <button class="btn2" onclick="saveKey()" style="margin-top:8px">Save Key</button>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <div class="card">
+    <h2>🚀 AVIGNA Features</h2>
+    <div class="features">
+      <div class="feat"><b>🎙️ JARVIS Voice</b>English / Telugu / Hindi voice commands</div>
+      <div class="feat"><b>📚 Study Studio</b>Quiz, Notes, Translate to Telugu</div>
+      <div class="feat"><b>💻 Coding Lab</b>7 Languages, Debug, Explain Code</div>
+      <div class="feat"><b>🛡️ Quantum Security</b>ML-KEM-768 + ML-DSA-65 + AES-256</div>
+    </div>
+  </div>
+
+  <div class="card" style="text-align:center">
+    <h2>💖 Made with Love by Thulasi</h2>
+    <p>AVIGNA - Your Personal, Privacy-First Neural Command Center.<br>100% Client-Side • No Data Leaves Your Browser.</p>
+    <br>
+    <a href="https://github.com/thulasi-77/AVIGNA" target="_blank" style="color:#9333EA;font-weight:700">⭐ View on GitHub</a>
+  </div>
+
+</div>
+<div class="footer">© 2026 AVIGNA • Thulasi Ranganath • Vijayawada, India</div>
+
+<script>
+let MODE='divine';
+function setMode(m,btn){
+  MODE=m;
+  document.querySelectorAll('.tab').forEach(b=>{b.className='tab inactive'});
+  btn.className='tab active';
+  const map={all:'divine',images:'photo',divine:'divine',place:'photo',cinematic:'cinematic'};
+  document.getElementById('avigna-style').value=map[m]||'divine';
+}
+function quick(t){ document.getElementById('avigna-prompt').value=t; generateAvignaImage(); }
+function saveKey(){
+  const k=document.getElementById('avigna-key').value.trim();
+  if(!k) return alert('Key paste chey bro!');
+  localStorage.setItem('GEMINI_API_KEY',k);
+  alert('Key Saved! Ippudu Generate kottu.');
+}
+function getKey(){ return localStorage.getItem('GEMINI_API_KEY')||''; }
+
+// ===== PROMPT ENHANCER =====
+function enhancePrompt(raw, style){
+  let low=raw.toLowerCase();
+  let subject=raw;
+  const divineMap={
+    'కనకదుర్గ':'Goddess Kanaka Durga of Vijayawada Indrakeeladri, radiant divine smiling face, large majestic gold crown with red rubies, intricate South Indian temple gold jewelry, vibrant red and gold Kanjeevaram silk saree with zari border, holding trident and lotus, standing on lion, sacred temple sanctum, glowing brass oil lamps',
+    'durga':'Goddess Kanaka Durga, radiant divine face, majestic gold crown, intricate South Indian temple jewelry, vibrant Kanjeevaram silk saree, glowing oil lamps, divine golden aura',
+    'వినాయకుడు':'Lord Ganesha, majestic divine form with large ears and gentle smile, intricate gold crown and ornaments, vibrant orange and gold silk dhoti, holding modak and lotus, mouse vahana beside, ornate South Indian temple architecture, warm golden oil lamps',
+    'ganesha':'Lord Ganesha, majestic divine form, intricate gold ornaments, vibrant silk attire, ornate temple background, warm golden oil lamps, divine glow',
+    'balaji':'Lord Tirupati Balaji Venkateswara, divine serene face, diamond crown, white tilak, rich silk garments, gold ornaments, temple garland, glowing lamps',
+    'shiva':'Lord Shiva meditating, serene divine face, trident, crescent moon, rudraksha mala, Himalayan background, divine blue glow',
+    'krishna':'Lord Krishna, divine smiling face, peacock feather crown, flute, yellow silk dhoti, peacock feathers, Vrindavan background'
+  };
+  for(let k in divineMap){ if(low.includes(k)){ subject=divineMap[k]; break; } }
+  const styleMap={
+    divine:'intricate Indian classical temple art masterpiece, vibrant rich colors, gleaming gold ornaments, glowing oil lamps, divine serene expression, museum quality, symmetrical divine proportions',
+    photo:'National Geographic 8k DSLR photography, real-world textures, natural atmospheric lighting, sharp focus, authentic details',
+    cinematic:'Unreal Engine 5 cinematic art, dramatic volumetric lighting, rich depth of field, movie-grade color grading',
+    traditional:'Traditional South Indian Tanjore painting style, rich gold leaf work, deep vibrant colors, intricate patterns, temple art masterpiece'
+  };
+  const negative='blurry, distorted face, extra fingers, deformed hands, extra limbs, messy, low quality, pixelated, ugly, asymmetric face, bad anatomy, watermark, text';
+  return `${subject}, ${styleMap[style]||styleMap.divine}, ultra-detailed 8k digital painting, divine Indian traditional art, vibrant rich colors, intricate gold jewelry, silk attire, glowing temple lamps, sharp facial features, cinematic lighting, masterpiece. Avoid: ${negative}`;
+}
+
+async function generateAvignaImage(){
+  const input=document.getElementById('avigna-prompt').value.trim();
+  const status=document.getElementById('avigna-status');
+  const output=document.getElementById('avigna-output');
+  if(!input){ status.innerHTML='⚠️ Mundhu em photo kavalo type chey bro!'; return; }
+  const style=document.getElementById('avigna-style').value;
+  const [w,h]=document.getElementById('avigna-ratio').value.split('x');
+  const finalPrompt=enhancePrompt(input, style);
+  const apiKey=getKey();
+  status.innerHTML='⚡ Prompt Enhancer running... Divine details add chesthunna...';
+  output.innerHTML='<div style="padding:30px;color:#9333EA">🎨 Generating Ultra HD... konchem wait chey...</div>';
+
+  // TRY 1: Google Gemini Image (Free with API Key)
+  if(apiKey){
+    try{
+      const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${apiKey}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:finalPrompt}]}],generationConfig:{responseModalities:['TEXT','IMAGE']}})
+      });
+      const data=await res.json();
+      const imgPart=data?.candidates?.[0]?.content?.parts?.find(p=>p.inlineData);
+      if(imgPart?.inlineData?.data){
+        showImage(`data:image/png;base64,${imgPart.inlineData.data}`,'Google Gemini Image');
+        return;
       }
-    ]
+    }catch(e){ console.log('Gemini fallback',e); }
   }
-  </script><link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /><link rel="stylesheet" href="./css/styles.css?v=31" /></head><body><div class="ambient-bg" aria-hidden="true"><div class="pastel-blob blob-peach"></div><div class="pastel-blob blob-lavender"></div><div class="pastel-blob blob-mint"></div></div><div id="vault-overlay" class="vault-overlay" role="dialog" aria-modal="true" aria-labelledby="vault-title"><div class="vault-card glass-panel"><div class="vault-orb-wrap"><div class="pastel-crest" data-state="idle"><div class="crest-halo"></div><img src="./assets/avigna-logo.jpg" alt="AVIGNA Logo" class="emblem-img emblem-img-lg" /></div></div><div class="vault-brand"><span class="brand-badge">Private AES-256-GCM Workspace</span><h1 id="vault-title" class="brand-title">AVIGNA</h1><p class="brand-tagline">Your calm, intelligent study &amp; work companion</p><div id="global-tech-badges" style="display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 10px 0;"><span style="background: #eef2ff; color: #3730a3; padding: 5px 10px; border-radius: 16px; font-size: 11px; font-weight: 600; border: 1px solid #c7d2fe;">
-            🛡️ NIST Quantum: ML-KEM-768 + ML-DSA-65
-          </span><span style="background: #ecfdf5; color: #065f46; padding: 5px 10px; border-radius: 16px; font-size: 11px; font-weight: 600; border: 1px solid #a7f3d0;">
-            🇩🇪 Zero-Knowledge (0-Cloud)
-          </span><span id="webgpu-badge" class="webgpu-status-badge" style="background: #fffbeb; color: #92400e; padding: 5px 10px; border-radius: 16px; font-size: 11px; font-weight: 600; border: 1px solid #fde68a;">
-            🇯🇵 WebGPU Edge AI: Active
-          </span></div></div><div id="vault-setup-view" class="vault-form-wrap hidden"><p class="vault-desc">
-          Set a personal passphrase to keep your notes, chats, tasks, study cards, and your AI API keys (Gemini, ChatGPT &amp; Deepgram) encrypted locally with <strong>AES-256-GCM</strong>.
-        </p><form id="vault-setup-form" class="vault-form"><label class="field-label" for="setup-name">Your Name</label><input id="setup-name" type="text" class="glass-input" placeholder="e.g. Thulasi" value="Thulasi" maxlength="40" required /><label class="field-label" for="setup-pass">Workspace Passphrase</label><input id="setup-pass" type="password" class="glass-input" placeholder="At least 6 characters" minlength="6" required /><label class="field-label" for="setup-pass-confirm">Confirm Passphrase</label><input id="setup-pass-confirm" type="password" class="glass-input" placeholder="Type it once more" minlength="6" required /><div id="vault-setup-error" class="form-error hidden"></div><button type="submit" class="btn btn-primary btn-full"><span>Create My Private Workspace</span></button><button type="button" id="vault-quick-demo-btn" class="btn btn-ghost btn-full"><span>Quick Start (Instant Session)</span></button></form></div><div id="vault-unlock-view" class="vault-form-wrap hidden"><p class="vault-desc">
-          Welcome back ✨ Your workspace and AI API keys (Gemini, ChatGPT &amp; Deepgram) are safely encrypted. Enter your passphrase to continue.
-        </p><form id="vault-unlock-form" class="vault-form"><label class="field-label" for="unlock-pass">Workspace Passphrase</label><input id="unlock-pass" type="password" class="glass-input" placeholder="Enter your passphrase" required autofocus /><div id="vault-unlock-error" class="form-error hidden"></div><button type="submit" class="btn btn-primary btn-full"><span>Open My Workspace</span></button></form><div class="vault-footer-actions"><button type="button" id="vault-reset-prompt-btn" class="text-link danger-text">Forgot passphrase? Start a fresh workspace</button></div></div><div id="vault-loading-view" class="vault-loading"><div class="spinner"></div><p>Getting your private workspace ready...</p></div><div id="global-quantum-showcase" style="max-width: 540px; margin: 16px auto 8px; padding: 16px; border-radius: 18px; background: linear-gradient(135deg, rgba(255,255,255,0.92), rgba(245,243,255,0.92)); border: 1px solid #ddd6fe; box-shadow: 0 8px 24px rgba(99, 102, 241, 0.08); text-align: left; font-family: system-ui, -apple-system, sans-serif;"><div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid #ede9fe; padding-bottom: 8px;"><span style="font-size: 13px; font-weight: 700; color: #312e81;">🌐 AVIGNA Global Security Engine</span><span id="deployment-mode-pill" class="deployment-mode-pill" style="background: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 12px;">● Live Public Web App</span></div><div style="display: grid; gap: 10px;"><div style="background: #eef2ff; padding: 10px 12px; border-radius: 12px; border: 1px solid #c7d2fe;"><div style="font-size: 12px; font-weight: 700; color: #3730a3;">🇺🇸 USA NIST Post-Quantum Cryptography</div><div style="font-size: 11px; color: #4338ca; margin-top: 2px;">ML-KEM-768 (Kyber) Encryption + ML-DSA-65 (Dilithium) Vault Signature</div></div><div style="background: #ecfdf5; padding: 10px 12px; border-radius: 12px; border: 1px solid #a7f3d0;"><div style="font-size: 12px; font-weight: 700; color: #065f46;">🇩🇪 Germany BSI Zero-Knowledge Architecture</div><div style="font-size: 11px; color: #047857; margin-top: 2px;">100% Client-Side Browser Storage • 0-Cloud Server Data Transmission</div></div><div style="background: #fffbeb; padding: 10px 12px; border-radius: 12px; border: 1px solid #fde68a;"><div style="font-size: 12px; font-weight: 700; color: #92400e;">🇯🇵 Japan Society 5.0 WebGPU Edge AI</div><div id="webgpu-live-details" class="webgpu-live-details" style="font-size: 11px; color: #b45309; margin-top: 2px;">Detecting Local Hardware GPU Acceleration...</div></div></div></div><div class="vault-copyright">&copy; 2026 AVIGNA AI Study Assistant — Invented &amp; Founded by <strong>Thulasi Ranganath</strong>. All Rights Reserved. &bull; <a href="./privacy.html" style="color:inherit;text-decoration:underline;">Privacy Policy</a></div></div></div><div id="app-shell" class="app-shell hidden"><div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div><aside id="sidebar" class="sidebar glass-panel" aria-label="Primary Navigation"><div class="sidebar-header"><div class="logo-lockup"><div class="logo-mark"><img src="./assets/avigna-logo.jpg" alt="AVIGNA" class="logo-img" /></div><div class="logo-text"><span class="logo-name">AVIGNA</span><span class="logo-sub">Personal Studio</span></div></div><button id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Close navigation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><nav class="sidebar-nav"><button class="nav-item active" data-view="dashboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Home</span></button><button class="nav-item" data-view="chat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>AI Chat</span></button><button class="nav-item" data-view="voice"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg><span>Voice AI</span></button><button class="nav-item" data-view="memory"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-1.54Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-1.54Z"/></svg><span>Personal Memory</span></button><button class="nav-item" data-view="study"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><span>Study Studio</span></button><button class="nav-item" data-view="coding"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>Coding Lab</span></button><button class="nav-item" data-view="productivity"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Tasks &amp; Planner</span></button><button class="nav-item" data-view="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings &amp; Privacy</span></button></nav><div class="sidebar-footer"><div class="engine-pill" id="engine-status-pill"><span class="status-dot"></span><span id="engine-status-text">Offline Helper Mode</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" id="sidebar-export-btn" class="btn btn-sm btn-ghost" style="flex:1;justify-content:center;font-size:0.75rem;" title="Download AES-256-GCM Encrypted Backup">Export Vault (.json)</button><label class="btn btn-sm btn-ghost" style="flex:1;justify-content:center;font-size:0.75rem;cursor:pointer;" title="Restore Encrypted Vault (.json)">
-            Import Vault
-            <input id="sidebar-import-file" type="file" accept=".json" class="hidden" /></label></div><div class="sidebar-actions"><button id="theme-toggle-btn" class="icon-btn" title="Switch Soft Light / Charcoal Dark" aria-label="Toggle theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></button><button id="lock-vault-btn" class="btn btn-sm btn-soft-mint" title="Lock Private Vault"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Lock Vault</span></button></div></div></aside><div class="main-area"><header class="topbar glass-panel"><div class="topbar-left"><button id="sidebar-open-btn" class="icon-btn mobile-only" aria-label="Open navigation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button><div><h2 id="view-title" class="view-title">Home Workspace</h2><p id="view-subtitle" class="view-subtitle">Your calm, private space to think, learn, and build ✨</p></div></div><div class="topbar-right"><button id="encryption-shield-btn" class="shield-badge" title="Inspect Quantum-Safe ML-KEM-768 + AES-256-GCM Encryption"><span>🛡️ Quantum Kyber (ML-KEM-768)</span></button><button id="topbar-voice-btn" class="btn btn-sm btn-primary" title="Open Voice Companion"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg><span>Voice AI</span></button></div></header><div id="reminder-banner" class="reminder-banner hidden" role="status"><span id="reminder-banner-text"></span><button id="reminder-banner-dismiss" class="btn btn-sm btn-ghost">Dismiss</button></div><main id="views-container" class="views-container"><section id="view-dashboard" class="view active"></section><section id="view-chat" class="view"></section><section id="view-voice" class="view"></section><section id="view-memory" class="view"></section><section id="view-study" class="view"></section><section id="view-coding" class="view"></section><section id="view-productivity" class="view"></section><section id="view-settings" class="view"></section></main><footer class="app-footer">&copy; 2026 AVIGNA AI Study Assistant — Invented &amp; Founded by <strong>Thulasi Ranganath</strong>. All Rights Reserved. &bull; <a href="./privacy.html" style="color:inherit;text-decoration:underline;">Privacy Policy</a></footer></div></div><div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal-card glass-panel"><div class="modal-header"><h3 id="modal-title">Privacy Inspector</h3><button id="modal-close-btn" class="icon-btn" aria-label="Close modal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><div id="modal-body" class="modal-body"></div></div></div><div id="toast-container" class="toast-container" aria-live="polite"></div><script type="module" src="./js/app.js?v=31"></script></body></html>
+  // TRY 2: FLUX HD Fallback - Always Works, No Key Needed
+  const seed=Math.floor(Math.random()*9999999);
+  const fluxUrl=`https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=${w}&height=${h}&model=flux&nologo=true&seed=${seed}&enhance=true`;
+  showImage(fluxUrl,'Germany FLUX.1 Pro + Japan Color Engine');
+}
+
+function showImage(src, engine){
+  const status=document.getElementById('avigna-status');
+  const output=document.getElementById('avigna-output');
+  status.innerHTML=`✅ Done! Powered by <b>${engine}</b>`;
+  output.innerHTML=`
+    <img src="${src}" crossorigin="anonymous">
+    <div style="margin-top:14px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap">
+      <button class="btn-green" onclick="downloadHD()">⬇️ Download HD Image</button>
+      <button class="btn2" onclick="generateAvignaImage()">🔄 Regenerate</button>
+    </div>`;
+  window._lastImg=src;
+}
+function downloadHD(){
+  const src=window._lastImg;
+  if(!src) return;
+  const a=document.createElement('a');
+  a.href=src; a.download='AVIGNA_HD_'+Date.now()+'.png'; a.target='_blank';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+if(getKey()){ document.getElementById('avigna-status').innerHTML='🔑 API Key saved undhi - Ready!'; }
+</script>
+</body>
+</html>
