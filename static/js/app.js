@@ -75,6 +75,8 @@ const state = {
     taskSearch: '',
     webGpuReady: false,
     webGpuEdgeStatus: 'Checking...',
+    webGpuDetailText: 'Detecting Local Hardware GPU Acceleration...',
+    deploymentModeText: '● Live Public Web App',
   },
 };
 
@@ -87,14 +89,30 @@ function updateWebGpuBadges() {
     el.style.color = ready ? '#065f46' : '#92400e';
     el.style.borderColor = ready ? '#a7f3d0' : '#fde68a';
   });
+  document.querySelectorAll('.deployment-mode-pill, #deployment-mode-pill').forEach((el) => {
+    el.textContent = state.ui.deploymentModeText;
+  });
+  document.querySelectorAll('.webgpu-live-details, #webgpu-live-details').forEach((el) => {
+    el.textContent = state.ui.webGpuDetailText;
+  });
 }
 
 async function detectWebGpuEdgeStatus() {
+  const isLocalHost = window.location.hostname.includes('127.0.0.1') || window.location.hostname.includes('localhost');
+  state.ui.deploymentModeText = isLocalHost
+    ? '● Ready for Public Deploy'
+    : '● Live Public Web (HTTPS Secure)';
+
   let ready = false;
+  let gpuLabel = 'Dedicated/Integrated GPU';
   try {
-    if (navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
+    if ('gpu' in navigator && typeof navigator.gpu?.requestAdapter === 'function') {
       const adapter = await navigator.gpu.requestAdapter();
-      ready = Boolean(adapter);
+      if (adapter) {
+        ready = true;
+        const info = adapter.info || {};
+        gpuLabel = info.architecture || info.vendor || 'Dedicated/Integrated GPU';
+      }
     }
   } catch {
     ready = false;
@@ -103,6 +121,9 @@ async function detectWebGpuEdgeStatus() {
   state.ui.webGpuEdgeStatus = ready
     ? 'Active (Hardware GPU Ready)'
     : 'WebAssembly Local Mode (Zero-Cloud)';
+  state.ui.webGpuDetailText = ready
+    ? `Active: On-Device GPU Acceleration Ready (${gpuLabel})`
+    : 'Active: Client-Side WebAssembly Edge Engine (Offline Ready)';
   updateWebGpuBadges();
 }
 

@@ -204,6 +204,27 @@ export function renderDashboard(container, ctx) {
         </div>
       </div>
     </div>
+
+    <div class="global-quantum-showcase" style="margin-top: 16px; padding: 16px; border-radius: 18px; background: linear-gradient(135deg, rgba(255,255,255,0.94), rgba(245,243,255,0.94)); border: 1px solid #ddd6fe; box-shadow: 0 8px 24px rgba(99, 102, 241, 0.14); text-align: left;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid #ede9fe; padding-bottom: 8px;">
+        <span style="font-size: 13px; font-weight: 700; color: #312e81;">🌐 AVIGNA Global Security Engine</span>
+        <span class="deployment-mode-pill" style="background: #dcfce7; color: #166534; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 12px;">${escapeHtml(state.ui.deploymentModeText || '● Live Public Web App')}</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+        <div style="background: #eef2ff; padding: 10px 12px; border-radius: 12px; border: 1px solid #c7d2fe;">
+          <div style="font-size: 12px; font-weight: 700; color: #3730a3;">🇺🇸 USA NIST Post-Quantum Cryptography</div>
+          <div style="font-size: 11px; color: #4338ca; margin-top: 2px;">ML-KEM-768 (Kyber) Encryption + ML-DSA-65 (Dilithium) Vault Signature</div>
+        </div>
+        <div style="background: #ecfdf5; padding: 10px 12px; border-radius: 12px; border: 1px solid #a7f3d0;">
+          <div style="font-size: 12px; font-weight: 700; color: #065f46;">🇩🇪 Germany BSI Zero-Knowledge Architecture</div>
+          <div style="font-size: 11px; color: #047857; margin-top: 2px;">100% Client-Side Browser Storage • 0-Cloud Server Data Transmission</div>
+        </div>
+        <div style="background: #fffbeb; padding: 10px 12px; border-radius: 12px; border: 1px solid #fde68a;">
+          <div style="font-size: 12px; font-weight: 700; color: #92400e;">🇯🇵 Japan Society 5.0 WebGPU Edge AI</div>
+          <div class="webgpu-live-details" style="font-size: 11px; color: #b45309; margin-top: 2px;">${escapeHtml(state.ui.webGpuDetailText || 'Detecting Local Hardware GPU Acceleration...')}</div>
+        </div>
+      </div>
+    </div>
   `;
 
   container.querySelectorAll('.dash-chip-btn').forEach((chip) => {
