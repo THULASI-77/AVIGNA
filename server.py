@@ -79,6 +79,9 @@ def init_db() -> None:
                 ON encrypted_records(parent_id, created_at ASC);
             """
         )
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(vault_meta)").fetchall()]
+        if "pqc_meta" not in cols:
+            conn.execute("ALTER TABLE vault_meta ADD COLUMN pqc_meta TEXT")
     conn.close()
 
 
@@ -147,7 +150,13 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/health":
             conn = get_db()
             count = conn.execute("SELECT COUNT(*) AS c FROM encrypted_records").fetchone()["c"]
-            vault_exists = conn.execute("SELECT COUNT(*) AS c FROM vault_meta").fetchone()["c"] > 0
+            row = conn.execute("SELECT pqc_meta FROM vault_meta WHERE id = 1").fetchone()
+            vault_exists = row is not None
+            enc_label = (
+                "Hybrid ML-KEM-768 + AES-256-GCM"
+                if (row and row["pqc_meta"])
+                else "AES-256-GCM"
+            )
             conn.close()
             self._send_json(
                 HTTPStatus.OK,
@@ -155,7 +164,7 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                     "status": "ok",
                     "app": "AVIGNA",
                     "database": "sqlite",
-                    "encryption": "AES-256-GCM",
+                    "encryption": enc_label,
                     "vaultInitialized": vault_exists,
                     "encryptedRecordCount": count,
                     "serverTime": utc_now(),
@@ -240,7 +249,9 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             salt = data.get("salt")
             verifier_iv = data.get("verifierIv")
             verifier_ct = data.get("verifierCt")
-            iterations = int(data.get("iterations", 210000))
+            iterations = int(data.get("iterations", 310000))
+            pqc_meta = data.get("pqcMeta")
+            pqc_json = json.dumps(pqc_meta) if isinstance(pqc_meta, dict) else (str(pqc_meta) if pqc_meta else None)
             if not (salt and verifier_iv and verifier_ct):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing vault cryptographic fields"})
                 return
@@ -249,29 +260,32 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             with conn:
                 conn.execute(
                     """
-                    INSERT INTO vault_meta (id, salt, verifier_iv, verifier_ct, kdf_iterations, created_at, updated_at)
-                    VALUES (1, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO vault_meta (id, salt, verifier_iv, verifier_ct, kdf_iterations, pqc_meta, created_at, updated_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         salt=excluded.salt,
                         verifier_iv=excluded.verifier_iv,
                         verifier_ct=excluded.verifier_ct,
                         kdf_iterations=excluded.kdf_iterations,
+                        pqc_meta=excluded.pqc_meta,
                         updated_at=excluded.updated_at
                     """,
-                    (salt, verifier_iv, verifier_ct, iterations, now, now),
+                    (salt, verifier_iv, verifier_ct, iterations, pqc_json, now, now),
                 )
             conn.close()
             self._send_json(HTTPStatus.OK, {"ok": True})
             return
 
         if path == "/api/vault/rotate":
-            # Atomically updates vault verifier and all re-encrypted records when changing passphrase
+            # Atomically updates vault verifier and all re-encrypted records when changing passphrase or upgrading to PQC
             meta = data.get("meta") or {}
             records = data.get("records") or []
             salt = meta.get("salt")
             verifier_iv = meta.get("verifierIv")
             verifier_ct = meta.get("verifierCt")
-            iterations = int(meta.get("iterations", 210000))
+            iterations = int(meta.get("iterations", 310000))
+            pqc_meta = meta.get("pqcMeta")
+            pqc_json = json.dumps(pqc_meta) if isinstance(pqc_meta, dict) else (str(pqc_meta) if pqc_meta else None)
             if not (salt and verifier_iv and verifier_ct):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing rotated vault metadata"})
                 return
@@ -281,10 +295,10 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                 conn.execute(
                     """
                     UPDATE vault_meta
-                    SET salt = ?, verifier_iv = ?, verifier_ct = ?, kdf_iterations = ?, updated_at = ?
+                    SET salt = ?, verifier_iv = ?, verifier_ct = ?, kdf_iterations = ?, pqc_meta = ?, updated_at = ?
                     WHERE id = 1
                     """,
-                    (salt, verifier_iv, verifier_ct, iterations, now),
+                    (salt, verifier_iv, verifier_ct, iterations, pqc_json, now),
                 )
                 for rec in records:
                     conn.execute(
@@ -350,14 +364,15 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                 conn.execute("DELETE FROM vault_meta")
                 conn.execute(
                     """
-                    INSERT INTO vault_meta (id, salt, verifier_iv, verifier_ct, kdf_iterations, created_at, updated_at)
-                    VALUES (1, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO vault_meta (id, salt, verifier_iv, verifier_ct, kdf_iterations, pqc_meta, created_at, updated_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         vault["salt"],
                         vault["verifier_iv"],
                         vault["verifier_ct"],
                         int(vault.get("kdf_iterations", 210000)),
+                        json.dumps(vault["pqc_meta"]) if isinstance(vault.get("pqc_meta"), dict) else vault.get("pqc_meta"),
                         vault.get("created_at", utc_now()),
                         utc_now(),
                     ),

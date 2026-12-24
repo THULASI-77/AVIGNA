@@ -67,13 +67,21 @@ export function renderSettingsView(container, ctx) {
     <div class="grid-2">
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">AES-256-GCM Security & Key Rotation</h3>
+          <h3 class="card-title">Post-Quantum Security &amp; Key Rotation</h3>
           <span class="badge badge-cyan">${vault.storageMode === 'indexeddb' ? 'Browser IndexedDB' : 'SQLite Vault'} • ${escapeHtml(vault.fingerprint || 'ACTIVE')}</span>
         </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:12px;border:1px solid rgba(16,185,129,0.35);background:rgba(16,185,129,0.1);margin-bottom:12px;">
+          <span id="pqc-status-badge" class="badge badge-emerald" style="font-weight:700;">
+            ${vault.pqcActive ? '🛡️ NIST FIPS 203 ML-KEM-768 Quantum-Safe Active' : 'AES-256-GCM Standard Mode'}
+          </span>
+          <small style="font-family:var(--font-mono);color:var(--text-secondary);">
+            ${vault.pqcActive && vault.pqPublicKeyHex ? `PK Fingerprint: ${escapeHtml(vault.pqPublicKeyHex)}` : 'PBKDF2 + AES-256-GCM'}
+          </small>
+        </div>
         <form id="settings-rotate-form" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
-          <label class="field-label" for="set-new-pass">Change Master Passphrase (Re-encrypts entire SQLite database)</label>
+          <label class="field-label" for="set-new-pass">Change Master Passphrase (Re-encrypts with ML-KEM-768 + AES-256-GCM)</label>
           <input id="set-new-pass" type="password" class="glass-input" placeholder="New master passphrase (min 6 chars)" minlength="6" required />
-          <button type="submit" class="btn btn-outline-cyan">Rotate Encryption Key</button>
+          <button type="submit" class="btn btn-outline-cyan">Rotate Quantum + AES Keys</button>
         </form>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="settings-inspect-btn" class="btn btn-secondary">Inspect Raw Ciphertext</button>

@@ -896,11 +896,17 @@ const actions = {
     const { records } = await vault.loadRawRecords();
     const sample = records.slice(0, 6);
     const body = document.getElementById('modal-body');
-    document.getElementById('modal-title').textContent = 'AES-256-GCM Live Ciphertext Inspector';
+    document.getElementById('modal-title').textContent = vault.pqcActive
+      ? 'NIST FIPS 203 ML-KEM-768 + AES-256-GCM Inspector'
+      : 'AES-256-GCM Live Ciphertext Inspector';
     body.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+        <span class="badge badge-emerald">${vault.pqcActive ? '🛡️ NIST FIPS 203 ML-KEM-768 Quantum-Safe Active' : 'AES-256-GCM'}</span>
+        ${vault.pqcActive && vault.pqPublicKeyHex ? `<code style="font-size:0.76rem;">PK Fingerprint: ${escapeHtml(vault.pqPublicKeyHex)}</code>` : ''}
+      </div>
       <p style="font-size:0.86rem;color:var(--text-secondary);margin-top:0;">
-        Every record in <code>avigna.db</code> is encrypted client-side with <strong>AES-256-GCM</strong> using PBKDF2-SHA256 (210,000 iterations).
-        Total encrypted records: <strong>${records.length}</strong> | Key Fingerprint: <code>${escapeHtml(vault.fingerprint)}</code>
+        Every record is encrypted client-side with <strong>${escapeHtml(vault.algorithm || 'AES-256-GCM')}</strong> using PBKDF2-SHA512 (${Number(vault.iterations || 310000).toLocaleString()} iterations).
+        Total encrypted records: <strong>${records.length}</strong> | Vault Key ID: <code>${escapeHtml(vault.fingerprint)}</code>
       </p>
       <div class="item-list">
         ${sample

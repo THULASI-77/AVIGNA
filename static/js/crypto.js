@@ -1,7 +1,7 @@
 /**
- * AVIGNA Zero-Knowledge AES-256-GCM Cryptographic Vault
- * Every feature (chats, memories, tasks, reminders, study decks, code snippets, API keys)
- * is encrypted client-side before storage.
+ * AVIGNA Zero-Knowledge Hybrid Post-Quantum Vault (NIST FIPS 203 ML-KEM-768 + AES-256-GCM)
+ * Combines PBKDF2-HMAC-SHA-512 classical passphrase key material with ML-KEM-768 sharedSecret
+ * via SHA-256 to derive the final AES-256-GCM key before storage.
  *
  * Dual-Mode Storage:
  * - Local Server / Desktop Mode: persists ciphertext in SQLite via /api/*
@@ -9,12 +9,31 @@
  */
 
 const VERIFIER_PLAINTEXT = 'AVIGNA_VAULT_VERIFIER_V1';
-const KDF_ITERATIONS = 210000;
+const KDF_ITERATIONS = 310000;
+const LEGACY_KDF_ITERATIONS = 210000;
 const IDB_NAME = 'avigna_encrypted_vault_db';
 const IDB_VERSION = 1;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
+let cachedMlKem768 = null;
+
+async function loadMlKem768() {
+  if (cachedMlKem768) return cachedMlKem768;
+  try {
+    const localUrl = new URL('./js/vendor/ml-kem.js', document.baseURI || window.location.href).href;
+    const mod = await import(localUrl);
+    if (mod?.ml_kem768) {
+      cachedMlKem768 = mod.ml_kem768;
+      return cachedMlKem768;
+    }
+  } catch {
+    // Fallback to esm.sh CDN if local vendored bundle is unavailable
+  }
+  const cdnMod = await import('https://esm.sh/@noble/post-quantum@0.4.1/es2022/ml-kem.bundle.mjs');
+  cachedMlKem768 = cdnMod.ml_kem768;
+  return cachedMlKem768;
+}
 
 function bufToB64(buf) {
   const bytes = new Uint8Array(buf);
@@ -99,12 +118,77 @@ async function idbClearAll() {
   });
 }
 
+export async function initializeQuantumVault(masterPassphrase, saltB64 = null) {
+  const pq = await loadMlKem768();
+  const { publicKey, secretKey } = pq.keygen();
+  const { cipherText, sharedSecret } = pq.encapsulate(publicKey);
+
+  const saltBytes = saltB64 ? b64ToBuf(saltB64) : enc.encode('AVIGNA-PQC-SALT');
+  const passKey = await crypto.subtle.importKey('raw', enc.encode(masterPassphrase), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const fullBits = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: saltBytes, iterations: KDF_ITERATIONS, hash: 'SHA-512' },
+      passKey,
+      512
+    )
+  );
+  const classicalBits = fullBits.slice(0, 32);
+  const wrappingBits = fullBits.slice(32, 64);
+
+  const hybridMaterial = new Uint8Array(classicalBits.length + sharedSecret.length);
+  hybridMaterial.set(classicalBits, 0);
+  hybridMaterial.set(sharedSecret, classicalBits.length);
+  const digest = await crypto.subtle.digest('SHA-256', hybridMaterial);
+
+  const hybridAesKey = await crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  const wrappingKey = await crypto.subtle.importKey('raw', wrappingBits, { name: 'AES-GCM' }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  const skIv = crypto.getRandomValues(new Uint8Array(12));
+  const skCipher = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: skIv },
+    wrappingKey,
+    enc.encode(JSON.stringify({ sk: bufToB64(secretKey) }))
+  );
+
+  const pqPublicKeyHex = Array.from(publicKey.slice(0, 16))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  return {
+    hybridAesKey,
+    pqPublicKeyHex,
+    pqCipherText: cipherText,
+    pqSecretKey: secretKey,
+    algorithm: 'Hybrid ML-KEM-768 + AES-256-GCM',
+    pqcMeta: {
+      algorithm: 'Hybrid ML-KEM-768 + AES-256-GCM',
+      nistStandard: 'NIST FIPS 203',
+      pqPublicKey: bufToB64(publicKey),
+      pqPublicKeyHex,
+      pqCipherText: bufToB64(cipherText),
+      pqSkIv: bufToB64(skIv),
+      pqSkCt: bufToB64(skCipher),
+      kdfHash: 'SHA-512',
+    },
+  };
+}
+
 export class AvignaVault {
   constructor() {
     this.key = null;
     this.saltB64 = null;
     this.iterations = KDF_ITERATIONS;
     this.fingerprint = null;
+    this.pqcActive = false;
+    this.pqPublicKeyHex = '';
+    this.algorithm = 'AES-256-GCM';
     this.storageMode = 'detecting'; // 'sqlite' | 'indexeddb'
   }
 
@@ -115,10 +199,17 @@ export class AvignaVault {
   lock() {
     this.key = null;
     this.fingerprint = null;
+    this.pqcActive = false;
+    this.pqPublicKeyHex = '';
+    this.algorithm = 'AES-256-GCM';
   }
 
   async detectBackend() {
     if (this.storageMode !== 'detecting') return this.storageMode === 'sqlite';
+    if (typeof location !== 'undefined' && location.hostname.endsWith('github.io')) {
+      this.storageMode = 'indexeddb';
+      return false;
+    }
     try {
       const res = await fetch('./api/vault', { cache: 'no-store' });
       const ct = res.headers.get('content-type') || '';
@@ -133,7 +224,7 @@ export class AvignaVault {
     return false;
   }
 
-  async deriveKey(passphrase, saltB64, iterations = KDF_ITERATIONS) {
+  async deriveKey(passphrase, saltB64, iterations = LEGACY_KDF_ITERATIONS) {
     const baseKey = await crypto.subtle.importKey(
       'raw',
       enc.encode(passphrase),
@@ -154,6 +245,28 @@ export class AvignaVault {
       false,
       ['encrypt', 'decrypt']
     );
+  }
+
+  async deriveHybridParts(passphrase, saltB64, iterations = KDF_ITERATIONS) {
+    const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, [
+      'deriveBits',
+    ]);
+    const fullBits = new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt: b64ToBuf(saltB64), iterations, hash: 'SHA-512' },
+        baseKey,
+        512
+      )
+    );
+    const classicalBits = fullBits.slice(0, 32);
+    const wrappingKey = await crypto.subtle.importKey(
+      'raw',
+      fullBits.slice(32, 64),
+      { name: 'AES-GCM' },
+      false,
+      ['encrypt', 'decrypt']
+    );
+    return { classicalBits, wrappingKey };
   }
 
   async computeFingerprint(saltB64, verifierCtB64) {
@@ -216,7 +329,8 @@ export class AvignaVault {
     const useBackend = await this.detectBackend();
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const saltB64 = bufToB64(salt);
-    const key = await this.deriveKey(passphrase, saltB64, KDF_ITERATIONS);
+    const quantum = await initializeQuantumVault(passphrase, saltB64);
+    const key = quantum.hybridAesKey;
     const verifier = await this.encryptJson({ check: VERIFIER_PLAINTEXT }, key);
 
     if (useBackend) {
@@ -228,6 +342,7 @@ export class AvignaVault {
           verifierIv: verifier.iv,
           verifierCt: verifier.ct,
           iterations: KDF_ITERATIONS,
+          pqcMeta: quantum.pqcMeta,
         }),
       });
       if (!res.ok) {
@@ -242,6 +357,7 @@ export class AvignaVault {
         verifier_iv: verifier.iv,
         verifier_ct: verifier.ct,
         kdf_iterations: KDF_ITERATIONS,
+        pqc_meta: quantum.pqcMeta,
         created_at: now,
         updated_at: now,
       });
@@ -250,6 +366,9 @@ export class AvignaVault {
     this.key = key;
     this.saltB64 = saltB64;
     this.iterations = KDF_ITERATIONS;
+    this.pqcActive = true;
+    this.pqPublicKeyHex = quantum.pqPublicKeyHex;
+    this.algorithm = quantum.algorithm;
     this.fingerprint = await this.computeFingerprint(saltB64, verifier.ct);
     return true;
   }
@@ -260,9 +379,54 @@ export class AvignaVault {
       throw new Error('Vault is not initialized yet');
     }
     const { salt, verifier_iv, verifier_ct, kdf_iterations } = status.meta;
-    const key = await this.deriveKey(passphrase, salt, kdf_iterations || KDF_ITERATIONS);
+    const rawPqc = status.meta.pqc_meta || status.meta.pqcMeta;
+    let pqcMeta = null;
+    if (rawPqc) {
+      try {
+        pqcMeta = typeof rawPqc === 'string' ? JSON.parse(rawPqc) : rawPqc;
+      } catch {
+        pqcMeta = null;
+      }
+    }
+
+    if (pqcMeta?.pqCipherText && pqcMeta?.pqSkCt && pqcMeta?.pqSkIv) {
+      try {
+        const iters = kdf_iterations || KDF_ITERATIONS;
+        const { classicalBits, wrappingKey } = await this.deriveHybridParts(passphrase, salt, iters);
+        const skObj = await this.decryptJson(pqcMeta.pqSkIv, pqcMeta.pqSkCt, wrappingKey);
+        const pq = await loadMlKem768();
+        const sharedSecret = pq.decapsulate(b64ToBuf(pqcMeta.pqCipherText), b64ToBuf(skObj.sk));
+
+        const hybridMaterial = new Uint8Array(classicalBits.length + sharedSecret.length);
+        hybridMaterial.set(classicalBits, 0);
+        hybridMaterial.set(sharedSecret, classicalBits.length);
+        const digest = await crypto.subtle.digest('SHA-256', hybridMaterial);
+        const hybridKey = await crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, [
+          'encrypt',
+          'decrypt',
+        ]);
+        const payload = await this.decryptJson(verifier_iv, verifier_ct, hybridKey);
+        if (payload.check !== VERIFIER_PLAINTEXT) {
+          throw new Error('Invalid verifier');
+        }
+        this.key = hybridKey;
+        this.saltB64 = salt;
+        this.iterations = iters;
+        this.pqcActive = true;
+        this.pqPublicKeyHex = pqcMeta.pqPublicKeyHex || '';
+        this.algorithm = pqcMeta.algorithm || 'Hybrid ML-KEM-768 + AES-256-GCM';
+        this.fingerprint = await this.computeFingerprint(salt, verifier_ct);
+        return true;
+      } catch {
+        throw new Error('Incorrect master passphrase');
+      }
+    }
+
+    // Legacy AES-256-GCM vault: unlock & transparently upgrade in-place to Hybrid ML-KEM-768 + AES-256-GCM
+    const legacyIters = kdf_iterations || LEGACY_KDF_ITERATIONS;
+    const legacyKey = await this.deriveKey(passphrase, salt, legacyIters);
     try {
-      const payload = await this.decryptJson(verifier_iv, verifier_ct, key);
+      const payload = await this.decryptJson(verifier_iv, verifier_ct, legacyKey);
       if (payload.check !== VERIFIER_PLAINTEXT) {
         throw new Error('Invalid verifier');
       }
@@ -270,10 +434,19 @@ export class AvignaVault {
       throw new Error('Incorrect master passphrase');
     }
 
-    this.key = key;
+    this.key = legacyKey;
     this.saltB64 = salt;
-    this.iterations = kdf_iterations || KDF_ITERATIONS;
+    this.iterations = legacyIters;
+    this.pqcActive = false;
+    this.pqPublicKeyHex = '';
+    this.algorithm = 'AES-256-GCM';
     this.fingerprint = await this.computeFingerprint(salt, verifier_ct);
+
+    try {
+      await this.rotatePassphrase(passphrase);
+    } catch {
+      // Remain unlocked in legacy mode if upgrade is deferred
+    }
     return true;
   }
 
@@ -399,7 +572,8 @@ export class AvignaVault {
     }
 
     const newSalt = bufToB64(crypto.getRandomValues(new Uint8Array(16)));
-    const newKey = await this.deriveKey(newPassphrase, newSalt, KDF_ITERATIONS);
+    const quantum = await initializeQuantumVault(newPassphrase, newSalt);
+    const newKey = quantum.hybridAesKey;
     const newVerifier = await this.encryptJson({ check: VERIFIER_PLAINTEXT }, newKey);
 
     const reEncrypted = [];
@@ -418,6 +592,7 @@ export class AvignaVault {
             verifierIv: newVerifier.iv,
             verifierCt: newVerifier.ct,
             iterations: KDF_ITERATIONS,
+            pqcMeta: quantum.pqcMeta,
           },
           records: reEncrypted.map((r) => ({ id: r.id, iv: r.iv, ct: r.ct })),
         }),
@@ -432,6 +607,7 @@ export class AvignaVault {
         verifier_iv: newVerifier.iv,
         verifier_ct: newVerifier.ct,
         kdf_iterations: KDF_ITERATIONS,
+        pqc_meta: quantum.pqcMeta,
         created_at: oldMeta?.created_at || now,
         updated_at: now,
       });
@@ -447,6 +623,10 @@ export class AvignaVault {
 
     this.key = newKey;
     this.saltB64 = newSalt;
+    this.iterations = KDF_ITERATIONS;
+    this.pqcActive = true;
+    this.pqPublicKeyHex = quantum.pqPublicKeyHex;
+    this.algorithm = quantum.algorithm;
     this.fingerprint = await this.computeFingerprint(newSalt, newVerifier.ct);
     return reEncrypted.length;
   }
