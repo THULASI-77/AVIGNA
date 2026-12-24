@@ -10,6 +10,22 @@ export function renderChat(container, ctx) {
   const activeSession = state.conversations.find((c) => c.id === activeId);
   const messages = state.chatMessages[activeId] || [];
   const pendingAtts = state.ui.pendingAttachments || [];
+  const modelVal = String(state.settings.model || 'gemini-3.5-flash-lite');
+  const modelLower = modelVal.toLowerCase();
+  const isOpenAI = modelLower.startsWith('gpt-');
+  const isWebLLM = modelLower.startsWith('webllm:');
+  const isOllama = modelLower.startsWith('ollama:');
+  const hasProxy = Boolean((state.settings.proxyUrl || '').trim());
+  const hasLiveKey = isWebLLM || isOllama || hasProxy || (isOpenAI ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey));
+  const engineSubtitle = isWebLLM
+    ? `Built-In WebGPU AI (${escapeHtml(modelVal.slice(7))})`
+    : isOllama
+      ? `Local Ollama (${escapeHtml(modelVal.slice(7))})`
+      : hasProxy && !(isOpenAI ? state.settings.openaiApiKey : state.settings.apiKey)
+        ? `Shared Cloud Proxy (${escapeHtml(modelVal)})`
+        : hasLiveKey
+          ? `${isOpenAI ? 'OpenAI' : 'Gemini'} (${escapeHtml(modelVal)})`
+          : 'Free Zero-Key Mode (Instant Wiki & News)';
 
   container.innerHTML = `
     <div class="chat-layout">
@@ -41,7 +57,7 @@ export function renderChat(container, ctx) {
           <div>
             <h3 class="card-title">${escapeHtml(activeSession?.data?.title || 'AVIGNA Neural Chat')}</h3>
             <small style="color:var(--text-secondary);">
-              ${((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? `${(state.settings.model || '').toLowerCase().startsWith('gpt-') ? 'OpenAI' : 'Gemini'} (${escapeHtml(state.settings.model || 'gemini-3.5-flash-lite')})` : 'Local Neural Fallback Mode'} • AES-256-GCM Encrypted
+              ${engineSubtitle} • AES-256-GCM Encrypted
             </small>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -56,10 +72,13 @@ export function renderChat(container, ctx) {
           </div>
         </div>
         ${
-          !((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : (state.settings.apiKey || state.settings.openaiApiKey))
-            ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);font-size:0.82rem;">
-                <span>⚠️ No AI API key connected yet — live web answers (e.g. cricket scores, news), PDFs &amp; image generation need a Gemini or OpenAI key.</span>
-                <button type="button" id="chat-open-settings-btn" class="btn btn-sm btn-primary" style="flex-shrink:0;">Connect Key</button>
+          !(hasLiveKey || state.settings.apiKey || state.settings.openaiApiKey)
+            ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);font-size:0.82rem;">
+                <span>✨ <strong>Zero-Key Mode:</strong> Instant knowledge search works with no key, or enable <strong>Built-In WebGPU AI</strong> for full ChatGPT-style answers for free!</span>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                  <button type="button" id="chat-enable-webllm-btn" class="btn btn-sm btn-primary">⚡ Use Free Built-In AI (No Key)</button>
+                  <button type="button" id="chat-open-settings-btn" class="btn btn-sm btn-outline-cyan">Connect Key</button>
+                </div>
               </div>`
             : ''
         }
@@ -128,7 +147,7 @@ export function renderChat(container, ctx) {
               ? `
             <div class="msg-bubble msg-assistant">
               <div class="typing-dots"><span></span><span></span><span></span></div>
-              <small style="color:var(--text-secondary);margin-left:8px;">${escapeHtml(state.ui.chatLoadingText || 'Synthesizing encrypted response...')}</small>
+              <small id="chat-loading-text" style="color:var(--text-secondary);margin-left:8px;">${escapeHtml(state.ui.chatLoadingText || 'Synthesizing encrypted response...')}</small>
             </div>`
               : ''
           }
@@ -300,6 +319,11 @@ export function renderChat(container, ctx) {
 
   container.querySelector('#chat-web-search-btn')?.addEventListener('click', () => {
     actions.updateSettings({ webSearchEnabled: state.settings.webSearchEnabled === false });
+  });
+
+  container.querySelector('#chat-enable-webllm-btn')?.addEventListener('click', async () => {
+    await actions.updateSettings({ model: 'webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC' });
+    actions.toast('Enabled Built-In WebGPU AI (Zero API Key)! Ask a question now.');
   });
 
   container.querySelector('#chat-open-settings-btn')?.addEventListener('click', () => {

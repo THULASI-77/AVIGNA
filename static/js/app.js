@@ -32,6 +32,7 @@ const state = {
     theme: 'dark',
     apiKey: '',
     openaiApiKey: '',
+    proxyUrl: '',
     model: 'gemini-3.5-flash-lite',
     memoryEnabled: true,
     webSearchEnabled: true,
@@ -99,6 +100,8 @@ function applyTheme(theme) {
 
 function hasActiveProviderKey() {
   const m = (state.settings.model || 'gemini-3.5-flash-lite').toLowerCase();
+  if (m.startsWith('webllm:') || m.startsWith('ollama:')) return true;
+  if (state.settings.proxyUrl) return true;
   return m.startsWith('gpt-') ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey);
 }
 
@@ -107,13 +110,22 @@ function updateEngineBadge() {
   const txt = document.getElementById('engine-status-text');
   if (!pill || !txt) return;
   const activeModel = state.settings.model || 'gemini-3.5-flash-lite';
+  const low = activeModel.toLowerCase();
   if (hasActiveProviderKey()) {
     pill.classList.add('gemini-live');
-    const provider = activeModel.toLowerCase().startsWith('gpt-') ? 'OpenAI' : 'Gemini';
-    txt.textContent = `${provider} (${activeModel})`;
+    if (low.startsWith('webllm:')) {
+      txt.textContent = 'Built-In WebGPU AI (Free)';
+    } else if (low.startsWith('ollama:')) {
+      txt.textContent = `Ollama (${activeModel.replace(/^ollama:/i, '')})`;
+    } else if (state.settings.proxyUrl && !state.settings.apiKey && !state.settings.openaiApiKey) {
+      txt.textContent = 'Shared Worker Proxy';
+    } else {
+      const provider = low.startsWith('gpt-') ? 'OpenAI' : 'Gemini';
+      txt.textContent = `${provider} (${activeModel})`;
+    }
   } else {
     pill.classList.remove('gemini-live');
-    txt.textContent = 'Local Neural Mode';
+    txt.textContent = 'Free Zero-Key Mode';
   }
 }
 
@@ -451,12 +463,18 @@ const actions = {
         const reply = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
+          proxyUrl: state.settings.proxyUrl,
           model: state.settings.model,
           messages: rawHistory.slice(-20),
           userName: state.settings.userName,
           memories: state.memories,
           memoryEnabled: state.settings.memoryEnabled !== false,
           webSearch: state.settings.webSearchEnabled !== false,
+          onProgress: (txt) => {
+            state.ui.chatLoadingText = txt;
+            const el = document.getElementById('chat-loading-text');
+            if (el) el.textContent = txt;
+          },
           modePrompt: wantsPdf
             ? 'The user requested a downloadable PDF document. Structure your entire response cleanly with Markdown headings (# Title, ## Section), clear paragraphs, and bullet points ready for PDF export.'
             : '',
@@ -505,6 +523,7 @@ const actions = {
       const reply = await generateAIResponse({
         apiKey: state.settings.apiKey,
         openaiApiKey: state.settings.openaiApiKey,
+        proxyUrl: state.settings.proxyUrl,
         model: state.settings.model,
         messages: msgs.map((m) => m.data).slice(-20),
         userName: state.settings.userName,

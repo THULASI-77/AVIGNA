@@ -43,6 +43,9 @@ export function renderSettingsView(container, ctx) {
               <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Free Tier Recommended)</option>
               <option value="gemini-3.8-flash" ${s.model === 'gemini-3.8-flash' ? 'selected' : ''}>gemini-3.8-flash (Free Tier Text • Flagship Flash)</option>
               <option value="gemini-3.6-flash" ${s.model === 'gemini-3.6-flash' ? 'selected' : ''}>gemini-3.6-flash (Fast Reasoning)</option>
+              <option value="webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC" ${s.model === 'webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC' ? 'selected' : ''}>Built-In WebGPU AI: Qwen 2.5 0.5B (Zero Key Needed)</option>
+              <option value="webllm:Llama-3.2-1B-Instruct-q4f32_1-MLC" ${s.model === 'webllm:Llama-3.2-1B-Instruct-q4f32_1-MLC' ? 'selected' : ''}>Built-In WebGPU AI: Llama 3.2 1B (Zero Key Needed)</option>
+              <option value="ollama:llama3.2" ${s.model === 'ollama:llama3.2' ? 'selected' : ''}>Local PC Ollama: llama3.2 (Zero Key Needed)</option>
               <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon — Paid Tier Only)</option>
               <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen — Paid Tier Only)</option>
               <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI ChatGPT GPT-6.3 Astra)</option>
@@ -50,7 +53,7 @@ export function renderSettingsView(container, ctx) {
           </div>
           <div>
             <label class="field-label" for="set-model-custom">Or Custom Model ID (Optional override)</label>
-            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.8-flash or gpt-4o" value="${['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
+            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.8-flash or webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC" value="${['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra','webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC','webllm:Llama-3.2-1B-Instruct-q4f32_1-MLC','ollama:llama3.2'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
           </div>
           <div>
             <label class="field-label" for="set-apikey">Google Gemini API Key (Stored AES-256-GCM Encrypted)</label>
@@ -59,6 +62,10 @@ export function renderSettingsView(container, ctx) {
           <div>
             <label class="field-label" for="openaiApiKey">OpenAI API Key (Stored AES-256-GCM Encrypted)</label>
             <input id="openaiApiKey" type="password" class="glass-input" placeholder="sk-..." value="${escapeHtml(s.openaiApiKey || '')}" />
+          </div>
+          <div>
+            <label class="field-label" for="set-proxy-url">Shared Worker Proxy URL (Optional — For Zero-Key Friend Access)</label>
+            <input id="set-proxy-url" type="url" class="glass-input" placeholder="https://avigna-proxy.yourname.workers.dev" value="${escapeHtml(s.proxyUrl || '')}" />
           </div>
           <button type="submit" class="btn btn-primary">Save Encrypted AI Config</button>
         </form>
@@ -167,6 +174,7 @@ export function renderSettingsView(container, ctx) {
     await actions.updateSettings({
       apiKey: container.querySelector('#set-apikey').value.trim(),
       openaiApiKey: container.querySelector('#openaiApiKey').value.trim(),
+      proxyUrl: container.querySelector('#set-proxy-url')?.value.trim() || '',
       model: customModel || selectedModel,
     });
     actions.toast('AI models & keys encrypted and saved.');

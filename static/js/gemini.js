@@ -328,9 +328,120 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
   }
 }
 
+let webllmEngineCache = { modelId: '', engine: null };
+
+async function runWebLLMResponse({ modelId, messages, systemInstruction, onProgress }) {
+  if (!navigator.gpu) {
+    throw new Error('WebGPU is unavailable in this browser. Enable WebGPU (Chrome/Edge) or connect a Gemini API key / Cloudflare Worker URL in Settings.');
+  }
+  const cleanId = String(modelId || 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC').replace(/^webllm:/i, '').trim();
+  const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+  if (!webllmEngineCache.engine || webllmEngineCache.modelId !== cleanId) {
+    const candidates = [cleanId, cleanId.replace('q4f16_1', 'q4f32_1'), 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC', 'Llama-3.2-1B-Instruct-q4f32_1-MLC'].filter(
+      (v, i, a) => v && a.indexOf(v) === i
+    );
+    let loadedEngine = null;
+    let lastErr = null;
+    for (const cid of candidates) {
+      try {
+        loadedEngine = await webllm.CreateMLCEngine(cid, {
+          initProgressCallback: (report) => {
+            if (onProgress && report?.text) onProgress(report.text);
+          },
+        });
+        webllmEngineCache = { modelId: cid, engine: loadedEngine };
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!webllmEngineCache.engine) {
+      throw lastErr || new Error('Could not initialize WebLLM model.');
+    }
+  }
+  const formatted = [
+    ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+    ...messages.map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m.content || ''),
+    })),
+  ];
+  const reply = await webllmEngineCache.engine.chat.completions.create({
+    messages: formatted,
+    temperature: 0.7,
+    max_tokens: 1024,
+  });
+  return reply?.choices?.[0]?.message?.content || '';
+}
+
+async function runOllamaResponse({ modelId, messages, systemInstruction }) {
+  const cleanId = String(modelId || 'llama3.2').replace(/^ollama:/i, '').trim() || 'llama3.2';
+  const res = await fetch('http://127.0.0.1:11434/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: cleanId,
+      stream: false,
+      messages: [
+        ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+        ...messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
+      ],
+    }),
+  });
+  const parsed = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(parsed?.error || `Ollama error (${res.status})`);
+  return parsed?.message?.content || '';
+}
+
+async function fetchFreeInstantContext(query) {
+  const clean = String(query || '').trim();
+  if (!clean || clean.length < 3) return null;
+  // 1. Try local server /api/websearch (live Google News RSS, zero key)
+  try {
+    const res = await fetch(`./api/websearch?q=${encodeURIComponent(clean)}`);
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = await res.json();
+      if (Array.isArray(data.results) && data.results.length > 0) {
+        const bullets = data.results
+          .map((r) => `- **[${r.title}](${r.uri || r.link})**${r.pubDate ? ` *(${r.pubDate})*` : ''}`)
+          .join('\n');
+        return `### Live Web News Results (Zero API Key Mode)\n\n${bullets}\n\n*Tip: Click **⚡ Use Free Built-In AI** above or add a Gemini key in Settings for full synthesized answers.*`;
+      }
+    }
+  } catch {}
+  // 2. Try Wikipedia CORS live summary + search (zero key, zero download, works on GitHub Pages)
+  try {
+    const sRes = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}&srlimit=3&format=json&origin=*`
+    );
+    if (sRes.ok) {
+      const sJson = await sRes.json();
+      const hits = sJson?.query?.search || [];
+      if (hits.length > 0) {
+        const topTitle = hits[0].title;
+        let summaryText = '';
+        try {
+          const sumRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle)}`);
+          if (sumRes.ok) {
+            const sumJson = await sumRes.json();
+            summaryText = sumJson.extract || '';
+          }
+        } catch {}
+        const related = hits
+          .map((h) => `- [${h.title}](https://en.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, '_'))}): ${h.snippet.replace(/<[^>]+>/g, '')}`)
+          .join('\n');
+        return `### ${topTitle}\n\n${summaryText || hits[0].snippet.replace(/<[^>]+>/g, '')}\n\n**Related Articles:**\n${related}\n\n*Answered in Free Zero-Key Knowledge Mode • Enable **⚡ Built-In AI (WebGPU)** for full generative chat!*`;
+      }
+    }
+  } catch {}
+  return null;
+}
+
 export async function generateAIResponse({
   apiKey,
   openaiApiKey = '',
+  proxyUrl = '',
   model = 'gemini-3.5-flash-lite',
   messages = [],
   userName = 'Commander',
@@ -340,8 +451,10 @@ export async function generateAIResponse({
   taskType = 'chat',
   meta = {},
   webSearch = true,
+  onProgress = null,
 }) {
   const selectedModel = String(model || 'gemini-3.5-flash-lite').trim();
+  const cleanProxy = String(proxyUrl || '').trim();
   const hasPdfAttachment = messages.some((m) =>
     (m.attachments || []).some((a) => a.mimeType === 'application/pdf')
   );
@@ -352,6 +465,52 @@ export async function generateAIResponse({
   const isOpenAI = isOpenAIRequested && !routeToGeminiFallback;
   const geminiModel = routeToGeminiFallback ? 'gemini-3.5-flash-lite' : selectedModel;
   const systemInstruction = buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt });
+
+  // Built-in 100% Free In-Browser WebGPU LLM (Zero API Key)
+  if (selectedModel.toLowerCase().startsWith('webllm:')) {
+    const text = await runWebLLMResponse({
+      modelId: selectedModel,
+      messages,
+      systemInstruction,
+      onProgress,
+    });
+    return { text: text || '(Empty response from Built-in WebLLM)', engine: 'webllm' };
+  }
+
+  // Local PC Ollama Support (Zero API Key)
+  if (selectedModel.toLowerCase().startsWith('ollama:')) {
+    const text = await runOllamaResponse({
+      modelId: selectedModel,
+      messages,
+      systemInstruction,
+    });
+    return { text: text || '(Empty response from Ollama)', engine: 'ollama' };
+  }
+
+  // Optional Shared Cloudflare Worker / Serverless Proxy (Zero User API Key Required)
+  if (cleanProxy && !cleanGeminiKey && !cleanOpenAIKey) {
+    const contents = messages.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: toGeminiParts(m),
+    }));
+    const res = await fetch(cleanProxy, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: geminiModel.startsWith('gpt-') ? 'gemini-3.5-flash-lite' : geminiModel,
+        contents,
+        systemInstruction,
+        generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
+        ...(webSearch ? { tools: [{ googleSearch: {} }] } : {}),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Proxy AI error (${res.status})`);
+    return {
+      text: formatGroundedReply(data.text || data.reply || '(Empty proxy response)', data.sources || []),
+      engine: 'proxy',
+    };
+  }
 
   if (isOpenAI && cleanOpenAIKey) {
     const oaiOnly = messages.map(toOpenAIMessage);
@@ -475,9 +634,15 @@ export async function generateAIResponse({
     }
   }
 
-  // Local Neural Fallback Mode (no API key yet)
-  await new Promise((r) => setTimeout(r, 380));
+  // Free Zero-Key Mode: try live local websearch / Wikipedia before static fallback
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+  if (taskType === 'chat' && lastUserMsg) {
+    const freeResult = await fetchFreeInstantContext(lastUserMsg);
+    if (freeResult) {
+      return { text: freeResult, engine: 'free-web' };
+    }
+  }
+  await new Promise((r) => setTimeout(r, 250));
   return {
     text: runLocalFallback({
       prompt: lastUserMsg,
