@@ -227,139 +227,148 @@ async function callOpenAIDirect({ apiKey, model, messages, systemInstruction }) 
   throw new Error(lastErr);
 }
 
-function renderCanvasFallbackPng(promptText) {
+let _lastPollinationsImageAt = 0;
+
+function extractImageSubject(rawPrompt) {
+  return (
+    String(rawPrompt || '')
+      .replace(
+        /^(?:(?:can|could|would)\s+you\s+|please\s+|i\s+(?:want|need)\s+)*(?:(?:generate|create|draw|paint|make|design|render|show|give|get)\s+)?(?:me\s+)?(?:an?\s+|the\s+|some\s+|exact\s+|real\s+|high[\s-]+quality\s+|hd\s+)*(?:image|picture|photo|photograph|illustration|artwork|poster|logo|wallpaper|diagram|pic)\s*(?:of|about|for)?\s*/i,
+        ''
+      )
+      .replace(/[\r\n,]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || String(rawPrompt || '').trim()
+  ).slice(0, 140);
+}
+
+async function enhanceImagePrompt(subject, onStatus) {
+  const cleanSubject = extractImageSubject(subject);
+  if (typeof onStatus === 'function') onStatus('1/3 Enhancing prompt & safety filters...');
+  const fallbackPrompt = `${cleanSubject}, family-friendly, modest full attire if people are depicted, clean natural anatomy, sharp focus, balanced studio lighting, rich colors, high resolution`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai',
+        temperature: 0.45,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Rewrite the user image request into ONE vivid, safe, family-friendly visual prompt (~28 words) specifying clear subject, modest full clothing (if any person appears), realistic anatomy or clean artistic style, lighting, and framing. Avoid nudity, text, watermarks, or distortions. Output ONLY the prompt text.',
+          },
+          { role: 'user', content: cleanSubject },
+        ],
+      }),
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      const txt = (json?.choices?.[0]?.message?.content || '').trim();
+      if (txt && txt.length >= 12 && !/sorry|cannot|unable/i.test(txt)) {
+        return { cleanSubject, enhancedPrompt: `${txt}, modest family-friendly depiction, crisp focus, high detail`.slice(0, 360) };
+      }
+    }
+  } catch {
+    clearTimeout(timer);
+  }
+  return { cleanSubject, enhancedPrompt: fallbackPrompt.slice(0, 360) };
+}
+
+async function ensurePuterLoaded() {
+  if (window.puter?.ai?.txt2img) return window.puter;
+  await new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-avigna-puter]');
+    if (existing) {
+      existing.addEventListener('load', resolve, { once: true });
+      existing.addEventListener('error', () => reject(new Error('Failed to load Puter SDK.')), { once: true });
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = 'https://js.puter.com/v2/';
+    s.async = true;
+    s.dataset.avignaPuter = '1';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Could not load Puter Free FLUX SDK.'));
+    document.head.appendChild(s);
+  });
+  if (!window.puter?.ai?.txt2img) throw new Error('Puter Free FLUX SDK unavailable.');
+  return window.puter;
+}
+
+async function imageElToPngDataUrl(imgEl) {
+  const src = imgEl?.src || '';
+  if (src.startsWith('data:image/')) return src;
+  await new Promise((resolve, reject) => {
+    if (imgEl.complete && imgEl.naturalWidth > 0) return resolve();
+    imgEl.onload = () => resolve();
+    imgEl.onerror = () => reject(new Error('Failed to decode generated image.'));
+  });
+  const w = imgEl.naturalWidth || 768;
+  const h = imgEl.naturalHeight || 768;
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 768;
-  const ctx = canvas.getContext('2d');
-  let seed = 2166136261;
-  for (let i = 0; i < promptText.length; i++) {
-    seed ^= promptText.charCodeAt(i);
-    seed = Math.imul(seed, 16777619);
-  }
-  const rand = () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const h1 = Math.floor(rand() * 360);
-  const h2 = (h1 + 55 + Math.floor(rand() * 90)) % 360;
-  const h3 = (h2 + 60 + Math.floor(rand() * 90)) % 360;
-
-  const bg = ctx.createLinearGradient(0, 0, 768, 768);
-  bg.addColorStop(0, `hsl(${h1}, 55%, 12%)`);
-  bg.addColorStop(0.5, `hsl(${h2}, 60%, 18%)`);
-  bg.addColorStop(1, `hsl(${h3}, 55%, 10%)`);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 768, 768);
-
-  for (let i = 0; i < 18; i++) {
-    const x = rand() * 768;
-    const y = rand() * 768;
-    const r = 60 + rand() * 220;
-    const hue = [h1, h2, h3][i % 3];
-    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
-    g.addColorStop(0, `hsla(${hue}, 90%, 72%, 0.45)`);
-    g.addColorStop(1, `hsla(${hue}, 90%, 40%, 0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = `hsla(${h2}, 85%, 78%, 0.32)`;
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 10; i++) {
-    ctx.beginPath();
-    ctx.arc(384, 350, 48 + i * 28, rand() * Math.PI, rand() * Math.PI + Math.PI * 1.3);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = 'rgba(4, 6, 13, 0.58)';
-  ctx.fillRect(48, 610, 672, 108);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-  ctx.strokeRect(48, 610, 672, 108);
-
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = 'bold 20px sans-serif';
-  ctx.fillText('AVIGNA Local Art Studio (Cloud Image Busy Fallback)', 74, 648);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '18px sans-serif';
-  ctx.fillText(promptText.slice(0, 56), 74, 686);
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(imgEl, 0, 0, w, h);
   return canvas.toDataURL('image/png');
 }
 
-async function svgMarkupToPngDataUrl(svgText) {
-  const match = String(svgText || '').match(/<svg[\s\S]*?<\/svg>/i);
-  if (!match) return null;
-  let svg = match[0];
-  if (!/xmlns=/.test(svg)) {
-    svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-  }
-  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
+export async function generateWithPuterFlux(prompt, { onStatus } = {}) {
+  const cleanPrompt = String(prompt || '').trim();
+  if (!cleanPrompt) throw new Error('Please describe the image you want to generate.');
+  const { cleanSubject, enhancedPrompt } = await enhanceImagePrompt(cleanPrompt, onStatus);
+  if (typeof onStatus === 'function') onStatus('2/3 Generating HD image via Puter FLUX...');
+  const puter = await ensurePuterLoaded();
+  let imgEl;
   try {
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = 768;
-    canvas.height = 768;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, 768, 768);
-    return canvas.toDataURL('image/png');
-  } finally {
-    URL.revokeObjectURL(url);
+    imgEl = await puter.ai.txt2img(enhancedPrompt, { model: 'black-forest-labs/FLUX.1-schnell' });
+  } catch {
+    imgEl = await puter.ai.txt2img(enhancedPrompt);
   }
+  if (typeof onStatus === 'function') onStatus('3/3 Finalizing HD PNG frame...');
+  const imageDataUrl = await imageElToPngDataUrl(imgEl);
+  return {
+    imageDataUrl,
+    mimeType: 'image/png',
+    caption: cleanSubject,
+    modelUsed: 'FLUX.1-schnell (Puter Free)',
+    provider: 'Puter FLUX Studio',
+  };
 }
 
-async function fetchWikipediaImageFallback(subject) {
-  try {
-    const u = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(subject)}&gsrlimit=5&prop=pageimages&piprop=thumbnail|original&pithumbsize=800&format=json&origin=*`;
-    const res = await fetch(u);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
-    for (const p of pages) {
-      const imgUrl = p?.thumbnail?.source || p?.original?.source;
-      if (imgUrl && !/\.svg(\?|$)/i.test(imgUrl)) {
-        return {
-          imageDataUrl: imgUrl,
-          mimeType: 'image/jpeg',
-          caption: `${subject} (${p.title} — Wikimedia Reference Image)`,
-          modelUsed: 'wikimedia-search',
-          provider: 'Wikimedia Reference',
-        };
-      }
+async function runFreeCloudImage(cleanPrompt, { seed, onStatus } = {}) {
+  const { cleanSubject, enhancedPrompt } = await enhanceImagePrompt(cleanPrompt, onStatus);
+
+  // Respect Pollinations free-tier ~45s cooldown smoothly so users don't hit 402 errors
+  const cooldownMs = 46000;
+  while (Date.now() - _lastPollinationsImageAt < cooldownMs) {
+    const remSec = Math.ceil((cooldownMs - (Date.now() - _lastPollinationsImageAt)) / 1000);
+    if (typeof onStatus === 'function') {
+      onStatus(`2/3 Cooling down Free Cloud GPU (${remSec}s) or click FLUX HD for instant render...`);
     }
-  } catch {}
-  return null;
-}
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 
-async function runFreeCloudImage(cleanPrompt) {
-  const visualSubject = cleanPrompt
-    .replace(/^(?:(?:can|could|would)\s+you\s+|please\s+|i\s+(?:want|need)\s+)*(?:(?:generate|create|draw|paint|make|design|render|show|give|get)\s+)?(?:me\s+)?(?:an?\s+|the\s+|some\s+|exact\s+|real\s+|high[\s-]+quality\s+|hd\s+)*(?:image|picture|photo|photograph|illustration|artwork|poster|logo|wallpaper|diagram|pic)\s*(?:of|about|for)?\s*/i, '')
-    .replace(/[\r\n,]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim() || cleanPrompt;
-  const trimmedSubject = visualSubject.slice(0, 90);
+  const useSeed = Number.isFinite(seed) ? Math.floor(seed) : Math.floor(Math.random() * 999999) + 1;
+  const endpoint = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=768&height=768&nologo=true&safe=true&enhance=true&seed=${useSeed}`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (typeof onStatus === 'function') onStatus('2/3 Synthesizing neural diffusion artwork...');
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 35000);
+    const timer = setTimeout(() => ctrl.abort(), 38000);
     try {
-      const imgRes = await fetch(
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}`,
-        { signal: ctrl.signal }
-      );
+      _lastPollinationsImageAt = Date.now();
+      const imgRes = await fetch(endpoint, { signal: ctrl.signal });
       clearTimeout(timer);
       if (imgRes.ok) {
+        if (typeof onStatus === 'function') onStatus('3/3 Polishing high-definition frame...');
         const blob = await imgRes.blob();
-        if (blob.size > 1000) {
+        if (blob.size > 4000) {
           const imageDataUrl = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onloadend = () => resolve(String(reader.result || ''));
@@ -369,86 +378,74 @@ async function runFreeCloudImage(cleanPrompt) {
           return {
             imageDataUrl,
             mimeType: blob.type || 'image/jpeg',
-            caption: trimmedSubject,
-            modelUsed: 'pollinations-free',
+            caption: cleanSubject,
+            modelUsed: 'pollinations-safe-hd',
             provider: 'Free Cloud AI',
           };
         }
       }
-      if (attempt === 0 && [402, 429, 500, 502, 503, 504].includes(imgRes.status)) {
-        await new Promise((r) => setTimeout(r, 4000));
+      if (imgRes.status === 402) {
+        throw new Error(
+          'Free Cloud Image server is rate-limited (402). Click "⚡ Try FLUX HD (Puter)" below for instant free FLUX quality, or wait 45s / add a free Gemini API key in Settings.'
+        );
+      }
+      if (attempt === 0 && [429, 500, 502, 503, 504].includes(imgRes.status)) {
+        if (typeof onStatus === 'function') onStatus('2/3 Free GPU busy, retrying cleanly...');
+        await new Promise((r) => setTimeout(r, 6000));
         continue;
       }
-    } catch {
+      throw new Error(`Free Cloud Image error (${imgRes.status}). Try "⚡ Try FLUX HD (Puter)" below.`);
+    } catch (err) {
       clearTimeout(timer);
-      if (attempt === 0) await new Promise((r) => setTimeout(r, 3000));
-    }
-  }
-
-  // Fallback 1: Wikimedia / Wikipedia real photograph match (exact real-world subjects)
-  const wikiImg = await fetchWikipediaImageFallback(trimmedSubject);
-  if (wikiImg) return wikiImg;
-
-  // Fallback 1: compact AI-generated SVG illustration rasterized to PNG (when Pollinations image node returns 503)
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
-    const svgRes = await fetch('https://text.pollinations.ai/openai', {
-      method: 'POST',
-      signal: ctrl.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'openai',
-        messages: [
-          {
-            role: 'system',
-            content: 'Return ONLY a compact standalone <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 768" width="768" height="768"> illustration (<=10 elements, linearGradient background, clean vector art). No markdown.',
-          },
-          { role: 'user', content: trimmedSubject },
-        ],
-      }),
-    });
-    clearTimeout(timer);
-    if (svgRes.ok) {
-      const svgJson = await svgRes.json().catch(() => ({}));
-      const rawSvg = svgJson?.choices?.[0]?.message?.content || '';
-      const pngDataUrl = await svgMarkupToPngDataUrl(rawSvg);
-      if (pngDataUrl) {
-        return {
-          imageDataUrl: pngDataUrl,
-          mimeType: 'image/png',
-          caption: `${cleanPrompt} (Vector AI Fallback — Cloud Image Server Busy)`,
-          modelUsed: 'svg-ai-fallback',
-          provider: 'AVIGNA Vector AI',
-        };
+      if (err?.message?.includes('402') || err?.message?.includes('Puter')) throw err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 3500));
+      } else {
+        throw new Error(
+          err?.message || 'Free Cloud Image service is temporarily busy. Click "⚡ Try FLUX HD (Puter)" below or add a free Gemini API key in Settings.'
+        );
       }
     }
-  } catch {}
-
-  // Fallback 2: guaranteed local Canvas generative artwork (never throws 503)
-  return {
-    imageDataUrl: renderCanvasFallbackPng(trimmedSubject),
-    mimeType: 'image/png',
-    caption: `${cleanPrompt} (Local Art Fallback — Free Image Server Temporarily Busy 503)`,
-    modelUsed: 'local-canvas-art',
-    provider: 'AVIGNA Local Art Studio',
-  };
+  }
+  throw new Error('Image generation could not complete. Click "⚡ Try FLUX HD (Puter)" below to render with FLUX.');
 }
 
-export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = '', prompt = '' }) {
+export async function generateAIImage({ apiKey = '', openaiApiKey = '', proxyUrl = '', model = '', prompt = '', seed, onStatus }) {
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new Error('Please describe the image you want to generate.');
   const cleanGeminiKey = (apiKey || '').trim();
   const cleanOpenAIKey = (openaiApiKey || '').trim();
-  if (!cleanGeminiKey && !cleanOpenAIKey) {
-    return await runFreeCloudImage(cleanPrompt);
+  const cleanProxy = (proxyUrl || '').trim();
+  if (!cleanGeminiKey && !cleanOpenAIKey && !cleanProxy) {
+    return await runFreeCloudImage(cleanPrompt, { seed, onStatus });
   }
 
   const preferOpenAI =
     (String(model || '').toLowerCase().startsWith('gpt-') && cleanOpenAIKey) ||
     (!cleanGeminiKey && cleanOpenAIKey);
 
+  const tryProxyImage = async () => {
+    if (typeof onStatus === 'function') onStatus('2/3 Generating via Shared AI Proxy...');
+    const res = await fetch(cleanProxy, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'image', prompt: cleanPrompt }),
+    });
+    const parsed = await res.json().catch(() => ({}));
+    if (res.ok && parsed?.imageDataUrl) {
+      return {
+        imageDataUrl: parsed.imageDataUrl,
+        mimeType: parsed.mimeType || 'image/png',
+        caption: parsed.caption || cleanPrompt,
+        modelUsed: parsed.modelUsed || 'gemini-image',
+        provider: parsed.provider || 'AVIGNA Proxy',
+      };
+    }
+    throw new Error(parsed?.error || `Proxy Image error (${res.status})`);
+  };
+
   const tryOpenAIImage = async () => {
+    if (typeof onStatus === 'function') onStatus('2/3 Generating HD image via OpenAI...');
     const models = ['gpt-image-1', 'dall-e-3'];
     let lastErr = 'OpenAI image generation failed';
     for (const imgModel of models) {
@@ -490,8 +487,9 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
   };
 
   const tryGeminiImage = async () => {
+    if (typeof onStatus === 'function') onStatus('2/3 Generating via Google Nano Banana...');
     let lastErr = 'Gemini image generation failed';
-    // 1. Try current official Gemini Interactions API with Nano Banana 2.1
+    // 1. Official Gemini Interactions API with Nano Banana 2.1 (per Google GenAI REST spec)
     try {
       const interRes = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
@@ -502,7 +500,8 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
         },
         body: JSON.stringify({
           model: 'gemini-nano-banana-2.1',
-          input: [{ type: 'text', text: cleanPrompt }],
+          input: cleanPrompt,
+          response_format: { type: 'image', mime_type: 'image/png', aspect_ratio: '1:1' },
         }),
       });
       const interJson = await interRes.json().catch(() => ({}));
@@ -513,9 +512,9 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
           return {
             imageDataUrl: `data:${mime};base64,${outImg.data}`,
             mimeType: mime,
-            caption: cleanPrompt,
+            caption: interJson?.output_text || cleanPrompt,
             modelUsed: 'gemini-nano-banana-2.1',
-            provider: 'Gemini',
+            provider: 'Google Gemini',
           };
         }
       } else {
@@ -523,13 +522,8 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
       }
     } catch {}
 
-    // 2. Fallback to current Nano Banana generateContent models (no deprecated gemini-2.0-flash-exp)
-    const imageModels = [
-      'gemini-nano-banana-2.1',
-      'gemini-3.1-flash-lite-image',
-      'gemini-3.1-flash-image',
-      'gemini-2.5-flash-image',
-    ];
+    // 2. Fallback to current Nano Banana generateContent image models
+    const imageModels = ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'];
     for (const imgModel of imageModels) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent?key=${encodeURIComponent(cleanGeminiKey)}`;
       const res = await fetch(endpoint, {
@@ -552,7 +546,7 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
             mimeType: mime,
             caption: textPart || cleanPrompt,
             modelUsed: imgModel,
-            provider: 'Gemini',
+            provider: 'Google Gemini',
           };
         }
         lastErr = textPart || 'Gemini returned text without an image.';
@@ -564,6 +558,9 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
   };
 
   try {
+    if (cleanProxy && !cleanGeminiKey && !cleanOpenAIKey) {
+      return await tryProxyImage();
+    }
     if (preferOpenAI) {
       try {
         return await tryOpenAIImage();
@@ -579,8 +576,7 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
       throw err;
     }
   } catch {
-    // Free Cloud AI image fallback when Gemini/OpenAI free-tier image quota is 0 or unavailable
-    return await runFreeCloudImage(cleanPrompt);
+    return await runFreeCloudImage(cleanPrompt, { seed, onStatus });
   }
 }
 

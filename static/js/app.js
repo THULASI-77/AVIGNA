@@ -1,5 +1,5 @@
 import { AvignaVault, uid } from './crypto.js';
-import { generateAIResponse, generateAIImage } from './gemini.js';
+import { generateAIResponse, generateAIImage, generateWithPuterFlux } from './gemini.js';
 import { escapeHtml, downloadMarkdownAsPdf } from './markdown.js';
 import { JarvisVoiceEngine } from './voice.js';
 
@@ -50,6 +50,9 @@ const state = {
     activeChatId: null,
     chatSearch: '',
     chatLoading: false,
+    chatLoadingImage: false,
+    chatLoadingImagePrompt: '',
+    lastImagePrompt: '',
     chatLoadingText: 'Synthesizing encrypted response...',
     chatError: '',
     pendingAttachments: [],
@@ -485,8 +488,11 @@ const actions = {
     state.ui.pendingAttachments = [];
 
     state.ui.chatLoading = true;
+    state.ui.chatLoadingImage = wantsImage;
+    state.ui.chatLoadingImagePrompt = wantsImage ? cleanText : '';
+    if (wantsImage) state.ui.lastImagePrompt = cleanText;
     state.ui.chatLoadingText = wantsImage
-      ? 'Creating image with AI...'
+      ? '1/3 Initializing AI Image Synthesis Studio...'
       : wantsPdf
       ? 'Writing document & generating PDF...'
       : attachments.length > 0
@@ -500,14 +506,22 @@ const actions = {
         const imgRes = await generateAIImage({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
+          proxyUrl: state.settings.proxyUrl,
           model: state.settings.model,
           prompt: cleanText,
+          seed: options.seed,
+          onStatus: (txt) => {
+            state.ui.chatLoadingText = txt;
+            const el = document.getElementById('chat-loading-text');
+            if (el) el.textContent = txt;
+          },
         });
         const botMsg = {
           role: 'assistant',
           content: `Generated with **${imgRes.provider}** (\`${imgRes.modelUsed}\`): ${imgRes.caption}`,
           imageDataUrl: imgRes.imageDataUrl,
           imageCaption: imgRes.caption,
+          imagePrompt: cleanText,
         };
         const botId = uid('msg');
         const botNow = new Date().toISOString();
@@ -559,6 +573,50 @@ const actions = {
       state.ui.chatError = err.message || 'Failed to generate AI response.';
     } finally {
       state.ui.chatLoading = false;
+      state.ui.chatLoadingImage = false;
+      state.ui.chatLoadingImagePrompt = '';
+      renderCurrentView();
+    }
+  },
+
+  async generateImageWithPuter(promptText) {
+    const cleanText = String(promptText || state.ui.lastImagePrompt || '').trim();
+    if (!cleanText || state.ui.chatLoading) return;
+    const chatId = state.ui.activeChatId || (await actions.createConversation());
+    state.ui.chatLoading = true;
+    state.ui.chatLoadingImage = true;
+    state.ui.chatLoadingImagePrompt = cleanText;
+    state.ui.lastImagePrompt = cleanText;
+    state.ui.chatLoadingText = 'Loading Puter Free FLUX HD Studio...';
+    state.ui.chatError = '';
+    renderCurrentView();
+
+    try {
+      const imgRes = await generateWithPuterFlux(cleanText, {
+        onStatus: (txt) => {
+          state.ui.chatLoadingText = txt;
+          const el = document.getElementById('chat-loading-text');
+          if (el) el.textContent = txt;
+        },
+      });
+      const botMsg = {
+        role: 'assistant',
+        content: `Generated with **${imgRes.provider}** (\`${imgRes.modelUsed}\`): ${imgRes.caption}`,
+        imageDataUrl: imgRes.imageDataUrl,
+        imageCaption: imgRes.caption,
+        imagePrompt: cleanText,
+      };
+      const botId = uid('msg');
+      const botNow = new Date().toISOString();
+      await vault.saveRecord('messages', botId, botMsg, chatId, botNow);
+      state.chatMessages[chatId] = state.chatMessages[chatId] || [];
+      state.chatMessages[chatId].push({ id: botId, data: botMsg, createdAt: botNow });
+    } catch (err) {
+      state.ui.chatError = err.message || 'Puter FLUX HD generation failed or was cancelled.';
+    } finally {
+      state.ui.chatLoading = false;
+      state.ui.chatLoadingImage = false;
+      state.ui.chatLoadingImagePrompt = '';
       renderCurrentView();
     }
   },

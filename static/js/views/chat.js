@@ -116,8 +116,14 @@ export function renderChat(container, ctx) {
                 ${
                   m.data.imageDataUrl
                     ? `<div style="margin-bottom:10px;">
-                        <img src="${m.data.imageDataUrl}" alt="${escapeHtml(m.data.imageCaption || 'Generated image')}" style="max-width:100%;max-height:360px;border-radius:14px;border:1px solid var(--border-subtle);display:block;" />
-                        <a href="${m.data.imageDataUrl}" download="avigna-ai-image-${idx + 1}.png" class="btn btn-sm btn-outline-cyan" style="margin-top:8px;display:inline-flex;text-decoration:none;">⬇ Download Image (PNG)</a>
+                        <div class="avigna-generated-img-wrap">
+                          <img src="${m.data.imageDataUrl}" alt="${escapeHtml(m.data.imageCaption || 'Generated image')}" class="avigna-generated-img" />
+                        </div>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+                          <a href="${m.data.imageDataUrl}" download="avigna-ai-image-${idx + 1}.png" class="btn btn-sm btn-outline-cyan" style="display:inline-flex;text-decoration:none;">⬇ Download PNG</a>
+                          <button type="button" class="btn btn-sm btn-ghost regen-img-btn" data-prompt="${escapeHtml(m.data.imagePrompt || m.data.imageCaption || '')}">✨ New Variation</button>
+                          <button type="button" class="btn btn-sm btn-primary puter-flux-btn" data-prompt="${escapeHtml(m.data.imagePrompt || m.data.imageCaption || '')}">⚡ FLUX HD (Puter Free)</button>
+                        </div>
                       </div>`
                     : ''
                 }
@@ -139,7 +145,27 @@ export function renderChat(container, ctx) {
           }
           ${
             state.ui.chatLoading
-              ? `
+              ? state.ui.chatLoadingImage
+                ? `
+            <div class="msg-bubble msg-assistant">
+              <div class="img-gen-stage">
+                <div class="img-gen-canvas-box">
+                  <div class="img-gen-canvas-inner">
+                    <div class="img-gen-scanline"></div>
+                    <div class="img-gen-core-ring">
+                      <span class="img-gen-core-glyph">✨</span>
+                    </div>
+                    <div class="img-gen-title">AVIGNA AI Image Studio</div>
+                    <div class="img-gen-prompt-pill">${escapeHtml(state.ui.chatLoadingImagePrompt || 'Rendering visual artwork...')}</div>
+                    <div class="img-gen-progress-track">
+                      <div class="img-gen-progress-bar"></div>
+                    </div>
+                    <small id="chat-loading-text" style="color:#94a3b8;margin-top:10px;display:block;">${escapeHtml(state.ui.chatLoadingText || 'Synthesizing image...')}</small>
+                  </div>
+                </div>
+              </div>
+            </div>`
+                : `
             <div class="msg-bubble msg-assistant">
               <div class="typing-dots"><span></span><span></span><span></span></div>
               <small id="chat-loading-text" style="color:var(--text-secondary);margin-left:8px;">${escapeHtml(state.ui.chatLoadingText || 'Synthesizing encrypted response...')}</small>
@@ -148,7 +174,17 @@ export function renderChat(container, ctx) {
           }
           ${
             state.ui.chatError
-              ? `<div class="form-error">${escapeHtml(state.ui.chatError)}</div>`
+              ? `<div class="form-error">
+                  <div>${escapeHtml(state.ui.chatError)}</div>
+                  ${
+                    state.ui.lastImagePrompt
+                      ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+                          <button type="button" id="err-puter-flux-btn" class="btn btn-sm btn-primary">⚡ Try FLUX HD (Puter Free)</button>
+                          <button type="button" id="err-retry-img-btn" class="btn btn-sm btn-outline-cyan">🔄 Retry Free Image</button>
+                        </div>`
+                      : ''
+                  }
+                </div>`
               : ''
           }
         </div>
@@ -258,6 +294,31 @@ export function renderChat(container, ctx) {
 
   container.querySelector('.regen-msg-btn')?.addEventListener('click', () => {
     actions.regenerateLastResponse();
+  });
+
+  container.querySelectorAll('.regen-img-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.prompt;
+      if (p && !state.ui.chatLoading) {
+        actions.sendChatMessage(p, { generateImage: true, seed: Math.floor(Math.random() * 999999) + 1 });
+      }
+    });
+  });
+
+  container.querySelectorAll('.puter-flux-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      actions.generateImageWithPuter(btn.dataset.prompt);
+    });
+  });
+
+  container.querySelector('#err-puter-flux-btn')?.addEventListener('click', () => {
+    actions.generateImageWithPuter(state.ui.lastImagePrompt);
+  });
+
+  container.querySelector('#err-retry-img-btn')?.addEventListener('click', () => {
+    if (state.ui.lastImagePrompt && !state.ui.chatLoading) {
+      actions.sendChatMessage(state.ui.lastImagePrompt, { generateImage: true });
+    }
   });
 
   const inputBox = container.querySelector('#chat-input-box');
