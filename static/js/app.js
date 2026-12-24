@@ -34,6 +34,7 @@ const state = {
     openaiApiKey: '',
     model: 'gemini-3.5-flash-lite',
     memoryEnabled: true,
+    webSearchEnabled: true,
     autoLockMinutes: 15,
   },
   conversations: [],
@@ -455,6 +456,7 @@ const actions = {
           userName: state.settings.userName,
           memories: state.memories,
           memoryEnabled: state.settings.memoryEnabled !== false,
+          webSearch: state.settings.webSearchEnabled !== false,
           modePrompt: wantsPdf
             ? 'The user requested a downloadable PDF document. Structure your entire response cleanly with Markdown headings (# Title, ## Section), clear paragraphs, and bullet points ready for PDF export.'
             : '',
@@ -504,10 +506,11 @@ const actions = {
         apiKey: state.settings.apiKey,
         openaiApiKey: state.settings.openaiApiKey,
         model: state.settings.model,
-        messages: msgs.map((m) => m.data),
+        messages: msgs.map((m) => m.data).slice(-20),
         userName: state.settings.userName,
         memories: state.memories,
         memoryEnabled: state.settings.memoryEnabled !== false,
+        webSearch: state.settings.webSearchEnabled !== false,
       });
       const botMsg = { role: 'assistant', content: reply.text };
       const botId = uid('msg');
@@ -535,6 +538,7 @@ const actions = {
         userName: state.settings.userName,
         memories: state.memories,
         memoryEnabled: state.settings.memoryEnabled !== false,
+        webSearch: state.settings.webSearchEnabled !== false,
         modePrompt: `Respond concisely and naturally as JARVIS voice assistant. Language code requested: ${voice.lang}.`,
       });
       state.ui.voiceLogs.push({ role: 'assistant', content: res.text });
@@ -619,6 +623,7 @@ const actions = {
         userName: state.settings.userName,
         memories: state.memories,
         memoryEnabled: state.settings.memoryEnabled !== false,
+        webSearch: state.settings.webSearchEnabled !== false,
         modePrompt: `Respond concisely and naturally as JARVIS voice assistant. Language code requested: ${voice.lang}.`,
       });
       state.ui.voiceLogs.push({ role: 'assistant', content: res.text });

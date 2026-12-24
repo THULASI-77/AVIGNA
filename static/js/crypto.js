@@ -35,8 +35,8 @@ async function loadMlKem768() {
   return cachedMlKem768;
 }
 
-function bufToB64(buf) {
-  const bytes = new Uint8Array(buf);
+export function bufToB64(buf) {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   let bin = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -45,8 +45,8 @@ function bufToB64(buf) {
   return btoa(bin);
 }
 
-function b64ToBuf(b64) {
-  const bin = atob(b64);
+export function b64ToBuf(b64) {
+  const bin = atob(String(b64 || '').trim());
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) {
     bytes[i] = bin.charCodeAt(i);
@@ -116,6 +116,10 @@ async function idbClearAll() {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+export async function getMlKem768() {
+  return loadMlKem768();
 }
 
 export async function initializeQuantumVault(masterPassphrase, saltB64 = null) {

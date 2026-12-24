@@ -93,8 +93,25 @@ function toOpenAIMessage(msg) {
   return { role, content: text };
 }
 
-async function callGeminiDirect({ apiKey, model, contents, systemInstruction, generationConfig }) {
-  const invoke = async (targetModel) => {
+function formatGroundedReply(text, sources = []) {
+  const unique = [];
+  const seen = new Set();
+  for (const s of sources || []) {
+    if (s?.uri && !seen.has(s.uri)) {
+      seen.add(s.uri);
+      unique.push(s);
+    }
+  }
+  if (unique.length === 0) return text;
+  const links = unique
+    .slice(0, 6)
+    .map((s) => `- [${String(s.title || s.uri).replace(/[\[\]]/g, '')}](${s.uri})`)
+    .join('\n');
+  return `${text}\n\n---\n**Live Sources:**\n${links}`;
+}
+
+async function callGeminiDirect({ apiKey, model, contents, systemInstruction, generationConfig, tools = null }) {
+  const invoke = async (targetModel, useTools) => {
     const safeModel = String(targetModel).replace(/[^a-zA-Z0-9.-]/g, '');
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${safeModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const payload = { contents };
@@ -103,6 +120,9 @@ async function callGeminiDirect({ apiKey, model, contents, systemInstruction, ge
     }
     if (generationConfig) {
       payload.generationConfig = generationConfig;
+    }
+    if (useTools && Array.isArray(tools) && tools.length > 0) {
+      payload.tools = tools;
     }
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -113,15 +133,24 @@ async function callGeminiDirect({ apiKey, model, contents, systemInstruction, ge
     return { res, parsed };
   };
 
-  const candidates = [model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(
+  const candidates = [model, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(
     (v, i, arr) => v && arr.indexOf(v) === i
   );
   let lastErr = 'Gemini API request failed';
   for (const m of candidates) {
-    const { res, parsed } = await invoke(m);
+    let { res, parsed } = await invoke(m, Boolean(tools));
+    if (!res.ok && tools) {
+      const msgLow = String(parsed?.error?.message || '').toLowerCase();
+      if (msgLow.includes('tool') || msgLow.includes('search') || msgLow.includes('grounding')) {
+        ({ res, parsed } = await invoke(m, false));
+      }
+    }
     if (res.ok) {
       const parts = parsed?.candidates?.[0]?.content?.parts || [];
-      return parts.map((p) => p.text || '').join('');
+      const text = parts.map((p) => p.text || '').join('');
+      const chunks = parsed?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const sources = chunks.map((c) => c?.web).filter((w) => w?.uri);
+      return formatGroundedReply(text, sources);
     }
     lastErr = parsed?.error?.message || `Gemini API error (${res.status})`;
     if (!isModelUnavailableError(lastErr)) break;
@@ -287,6 +316,7 @@ export async function generateAIResponse({
   modePrompt = '',
   taskType = 'chat',
   meta = {},
+  webSearch = true,
 }) {
   const selectedModel = String(model || 'gemini-3.5-flash-lite').trim();
   const hasPdfAttachment = messages.some((m) =>
@@ -295,9 +325,9 @@ export async function generateAIResponse({
   const isOpenAIRequested = selectedModel.toLowerCase().startsWith('gpt-');
   const cleanGeminiKey = (apiKey || '').trim();
   const cleanOpenAIKey = (openaiApiKey || '').trim();
-  const useGeminiForPdf = isOpenAIRequested && hasPdfAttachment && Boolean(cleanGeminiKey);
-  const isOpenAI = isOpenAIRequested && !useGeminiForPdf;
-  const geminiModel = useGeminiForPdf ? 'gemini-3.5-flash-lite' : selectedModel;
+  const routeToGeminiFallback = isOpenAIRequested && (!cleanOpenAIKey || hasPdfAttachment) && Boolean(cleanGeminiKey);
+  const isOpenAI = isOpenAIRequested && !routeToGeminiFallback;
+  const geminiModel = routeToGeminiFallback ? 'gemini-3.5-flash-lite' : selectedModel;
   const systemInstruction = buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt });
 
   if (isOpenAI && cleanOpenAIKey) {
@@ -359,6 +389,8 @@ export async function generateAIResponse({
       parts: toGeminiParts(m),
     }));
     const generationConfig = { temperature: 0.7, maxOutputTokens: 8192 };
+    const useSearch = webSearch && taskType !== 'study-quiz' && taskType !== 'study-flashcards';
+    const tools = useSearch ? [{ googleSearch: {} }] : null;
 
     try {
       const res = await fetch('./api/gemini', {
@@ -370,6 +402,7 @@ export async function generateAIResponse({
           contents,
           systemInstruction,
           generationConfig,
+          ...(tools ? { tools } : {}),
         }),
       });
       const ct = res.headers.get('content-type') || '';
@@ -380,6 +413,7 @@ export async function generateAIResponse({
           contents,
           systemInstruction,
           generationConfig,
+          tools,
         });
         return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
       }
@@ -392,13 +426,14 @@ export async function generateAIResponse({
             contents,
             systemInstruction,
             generationConfig,
+            tools,
           });
           return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
         }
         throw new Error(data.error || `Gemini API error (${res.status})`);
       }
       return {
-        text: data.text || '(Empty response from Gemini)',
+        text: formatGroundedReply(data.text || '(Empty response from Gemini)', data.sources || []),
         engine: 'gemini',
       };
     } catch (err) {
@@ -409,6 +444,7 @@ export async function generateAIResponse({
           contents,
           systemInstruction,
           generationConfig,
+          tools,
         });
         return { text: text || '(Empty response from Gemini)', engine: 'gemini' };
       }
@@ -530,7 +566,7 @@ function runLocalFallback({ prompt, userName, memories, memoryEnabled, taskType,
     }
   }
 
-  return `Hello **${userName}**! I received your prompt:\n> "${p}"\n\nI am currently operating in **Local Neural Fallback Mode** (all your data is still **AES-256-GCM encrypted**).\n\n### How to unlock full Gemini & ChatGPT intelligence:\n1. Open **Settings & Vault** from the sidebar.\n2. Select your model (\`gemini-4-neon\`, \`gemini-4-hydrogen\`, \`gpt-6.3-astra\`, or \`gemini-3.5-flash-lite\`) and paste your **Gemini** or **OpenAI API Key** (encrypted locally with your vault key).\n3. Ask me anything in Chat, JARVIS Voice, Study Studio, or Coding Lab!${memHint}`;
+  return `⚠️ **No Live Gemini or OpenAI API Key Connected Yet**\n\nI cannot check real-time web results, live cricket matches, or run full AI reasoning for *"${p}"* until you connect an API key.\n\n### Connect in 30 seconds:\n1. Open **Settings & Vault** from the sidebar.\n2. Select **\`gemini-3.8-flash\`** or **\`gemini-3.5-flash-lite\`** and paste your Google Gemini API key (your key is **ML-KEM-768 + AES-256-GCM encrypted** locally).\n3. Ask your question again — live Google Search, PDF analysis, Image Generation, and full ChatGPT/Gemini intelligence will work immediately!${memHint}`;
 }
 
 function buildLocalStudyReply(mode, level, prompt) {

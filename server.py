@@ -444,6 +444,7 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
         contents = data.get("contents")
         system_instruction = data.get("systemInstruction")
         generation_config = data.get("generationConfig")
+        tools = data.get("tools")
 
         if not api_key:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Gemini API key is required"})
@@ -452,13 +453,31 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing contents"})
             return
 
-        payload: dict = {"contents": contents}
-        if system_instruction:
-            payload["systemInstruction"] = {"parts": [{"text": str(system_instruction)}]}
-        if generation_config:
-            payload["generationConfig"] = generation_config
+        def build_payload(use_tools: bool) -> dict:
+            p: dict = {"contents": contents}
+            if system_instruction:
+                p["systemInstruction"] = {"parts": [{"text": str(system_instruction)}]}
+            if generation_config:
+                p["generationConfig"] = generation_config
+            if use_tools and tools:
+                p["tools"] = tools
+            return p
 
-        def call_model(target_model: str) -> tuple[int, dict]:
+        def is_model_err(msg: str) -> bool:
+            low = msg.lower()
+            return any(
+                k in low
+                for k in (
+                    "no longer available",
+                    "not found",
+                    "not supported",
+                    "does not exist",
+                    "invalid model",
+                    "deprecated",
+                )
+            )
+
+        def call_model(target_model: str, use_tools: bool = True) -> tuple[int, dict]:
             safe_model = "".join(ch for ch in target_model if ch.isalnum() or ch in ("-", "."))
             endpoint = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
@@ -466,7 +485,7 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             )
             req = urllib.request.Request(
                 endpoint,
-                data=json.dumps(payload).encode("utf-8"),
+                data=json.dumps(build_payload(use_tools)).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
@@ -475,11 +494,24 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                     raw = resp.read().decode("utf-8")
                     parsed = json.loads(raw)
                     text = ""
+                    sources = []
                     candidates = parsed.get("candidates") or []
                     if candidates:
                         parts = candidates[0].get("content", {}).get("parts") or []
                         text = "".join(p.get("text", "") for p in parts)
-                    return HTTPStatus.OK, {"text": text, "raw": parsed, "modelUsed": safe_model}
+                        gm = candidates[0].get("groundingMetadata") or {}
+                        for chunk in gm.get("groundingChunks") or []:
+                            web = chunk.get("web") or {}
+                            if web.get("uri"):
+                                sources.append(
+                                    {"title": web.get("title") or web["uri"], "uri": web["uri"]}
+                                )
+                    return HTTPStatus.OK, {
+                        "text": text,
+                        "sources": sources,
+                        "raw": parsed,
+                        "modelUsed": safe_model,
+                    }
             except urllib.error.HTTPError as err:
                 err_body = err.read().decode("utf-8", errors="replace")
                 try:
@@ -490,14 +522,21 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
                 return err.code, {"error": msg}
 
         try:
-            code, res_body = call_model(model)
-            # Auto-upgrade deprecated legacy models seamlessly to gemini-3.5-flash-lite
-            if (
-                code != HTTPStatus.OK
-                and model != "gemini-3.5-flash-lite"
-                and "no longer available" in str(res_body.get("error", "")).lower()
-            ):
-                code, res_body = call_model("gemini-3.5-flash-lite")
+            candidates = []
+            for m in [model, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]:
+                if m and m not in candidates:
+                    candidates.append(m)
+            code, res_body = HTTPStatus.BAD_REQUEST, {"error": "No Gemini models available"}
+            for m in candidates:
+                code, res_body = call_model(m, use_tools=bool(tools))
+                if code != HTTPStatus.OK and tools:
+                    err_low = str(res_body.get("error", "")).lower()
+                    if any(w in err_low for w in ("tool", "search", "grounding")):
+                        code, res_body = call_model(m, use_tools=False)
+                if code == HTTPStatus.OK:
+                    break
+                if not is_model_err(str(res_body.get("error", ""))):
+                    break
             self._send_json(code, res_body)
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"Gemini connection error: {exc}"})
@@ -513,35 +552,51 @@ class AvignaHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing messages"})
             return
 
-        safe_model = "".join(ch for ch in model if ch.isalnum() or ch in ("-", "."))
-        payload = {
-            "model": safe_model,
-            "messages": messages,
-            "temperature": float(data.get("temperature", 0.7)),
-            "max_tokens": int(data.get("max_tokens", 2048)),
-        }
-        req = urllib.request.Request(
-            "https://api.openai.com/v1/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                parsed = json.loads(resp.read().decode("utf-8"))
-                choices = parsed.get("choices") or []
-                text = choices[0].get("message", {}).get("content", "") if choices else ""
-                self._send_json(HTTPStatus.OK, {"text": text, "raw": parsed, "modelUsed": safe_model})
-        except urllib.error.HTTPError as err:
-            err_body = err.read().decode("utf-8", errors="replace")
+        def call_oai(target_model: str) -> tuple[int, dict]:
+            safe_model = "".join(ch for ch in target_model if ch.isalnum() or ch in ("-", "."))
+            payload = {
+                "model": safe_model,
+                "messages": messages,
+                "temperature": float(data.get("temperature", 0.7)),
+                "max_tokens": int(data.get("max_tokens", 4096)),
+            }
+            req = urllib.request.Request(
+                "https://api.openai.com/v1/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}",
+                },
+                method="POST",
+            )
             try:
-                msg = json.loads(err_body).get("error", {}).get("message", err_body)
-            except Exception:
-                msg = err_body
-            self._send_json(err.code, {"error": msg})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8"))
+                    choices = parsed.get("choices") or []
+                    text = choices[0].get("message", {}).get("content", "") if choices else ""
+                    return HTTPStatus.OK, {"text": text, "raw": parsed, "modelUsed": safe_model}
+            except urllib.error.HTTPError as err:
+                err_body = err.read().decode("utf-8", errors="replace")
+                try:
+                    msg = json.loads(err_body).get("error", {}).get("message", err_body)
+                except Exception:
+                    msg = err_body
+                return err.code, {"error": msg}
+
+        try:
+            candidates = []
+            for m in [model, "gpt-4o-mini", "gpt-4o"]:
+                if m and m not in candidates:
+                    candidates.append(m)
+            code, res_body = HTTPStatus.BAD_REQUEST, {"error": "OpenAI request failed"}
+            for m in candidates:
+                code, res_body = call_oai(m)
+                if code == HTTPStatus.OK:
+                    break
+                err_low = str(res_body.get("error", "")).lower()
+                if not any(k in err_low for k in ("does not exist", "not found", "invalid model", "not supported")):
+                    break
+            self._send_json(code, res_body)
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_GATEWAY, {"error": f"OpenAI connection error: {exc}"})
 

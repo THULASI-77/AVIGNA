@@ -1,4 +1,5 @@
 import { escapeHtml } from '../markdown.js';
+import { getMlKem768, bufToB64, b64ToBuf } from '../crypto.js';
 
 export function renderSettingsView(container, ctx) {
   const { state, actions, vault } = ctx;
@@ -39,17 +40,17 @@ export function renderSettingsView(container, ctx) {
           <div>
             <label class="field-label" for="aiModelSelect">Active AI Model</label>
             <select id="aiModelSelect" class="glass-select">
+              <option value="gemini-3.8-flash" ${s.model === 'gemini-3.8-flash' ? 'selected' : ''}>gemini-3.8-flash (Latest Gemini + Live Search)</option>
+              <option value="gemini-3.6-flash" ${s.model === 'gemini-3.6-flash' ? 'selected' : ''}>gemini-3.6-flash (Fast Reasoning)</option>
+              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Google AI Studio Free Tier)</option>
               <option value="gemini-4-neon" ${s.model === 'gemini-4-neon' ? 'selected' : ''}>gemini-4-neon (Google Gemini 4 Neon)</option>
               <option value="gemini-4-hydrogen" ${s.model === 'gemini-4-hydrogen' ? 'selected' : ''}>gemini-4-hydrogen (Google Gemini 4 Hydrogen)</option>
               <option value="gpt-6.3-astra" ${s.model === 'gpt-6.3-astra' ? 'selected' : ''}>gpt-6.3-astra (OpenAI ChatGPT GPT-6.3 Astra)</option>
-              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Google AI Studio Free Tier)</option>
-              <option value="gemini-3.5-flash" ${s.model === 'gemini-3.5-flash' ? 'selected' : ''}>gemini-3.5-flash (Balanced)</option>
-              <option value="gemini-3.5-pro" ${s.model === 'gemini-3.5-pro' ? 'selected' : ''}>gemini-3.5-pro (Deep Reasoning)</option>
             </select>
           </div>
           <div>
             <label class="field-label" for="set-model-custom">Or Custom Model ID (Optional override)</label>
-            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-4-neon or gpt-6.3-astra" value="${['gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra','gemini-3.5-flash-lite','gemini-3.5-flash','gemini-3.5-pro'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
+            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.8-flash or gpt-4o" value="${['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
           </div>
           <div>
             <label class="field-label" for="set-apikey">Google Gemini API Key (Stored AES-256-GCM Encrypted)</label>
@@ -105,6 +106,47 @@ export function renderSettingsView(container, ctx) {
         </div>
         <button id="settings-reset-btn" class="btn btn-danger">Reset & Wipe Entire Vault</button>
       </div>
+    </div>
+
+    <div id="kyber-workbench-card" class="card" style="margin-top:16px;">
+      <div class="card-header">
+        <h3 class="card-title">🛡️ ML-KEM (Kyber-768) Quantum Encryption Workbench</h3>
+        <span class="badge badge-emerald">NIST FIPS 203 Offline-Ready</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button type="button" id="kyber-gen-btn" class="btn btn-primary">🔑 Generate New Kyber Key</button>
+        <button type="button" id="kyber-paste-btn" class="btn btn-outline-cyan">📋 Paste Public Key</button>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label class="field-label" for="kyber-pk-input">Public Key (Share to Lock / Encrypt)</label>
+            <button type="button" id="kyber-copy-pk-btn" class="btn btn-sm btn-ghost">Copy</button>
+          </div>
+          <textarea id="kyber-pk-input" class="glass-textarea" rows="3" placeholder="Generate or paste ML-KEM-768 Public Key..."></textarea>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label class="field-label" for="kyber-sk-input">Secret / Private Key (Keep Safe to Unlock)</label>
+            <button type="button" id="kyber-copy-sk-btn" class="btn btn-sm btn-ghost">Copy</button>
+          </div>
+          <textarea id="kyber-sk-input" class="glass-textarea" rows="3" placeholder="Keep this safe or paste Secret Key..."></textarea>
+        </div>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label class="field-label" for="kyber-msg-input">Your Message / Study Notes (or Paste Encrypted JSON to Unlock)</label>
+        <textarea id="kyber-msg-input" class="glass-textarea" rows="3" placeholder="Type text to lock with ML-KEM-768 + AES-GCM, or paste encrypted JSON..."></textarea>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <button type="button" id="kyber-lock-btn" class="btn btn-primary">🔒 Lock (Encrypt)</button>
+        <button type="button" id="kyber-unlock-btn" class="btn btn-outline-cyan">🔓 Unlock (Decrypt)</button>
+        <button type="button" id="kyber-copy-out-btn" class="btn btn-ghost">📋 Copy Result</button>
+      </div>
+      <div>
+        <label class="field-label" for="kyber-output">Output Result</label>
+        <textarea id="kyber-output" class="glass-textarea" rows="4" readonly placeholder="Encrypted JSON package or decrypted message will appear here..."></textarea>
+      </div>
+      <div id="kyber-status" style="margin-top:8px;font-size:0.86rem;font-weight:600;color:var(--emerald);"></div>
     </div>
   `;
 
@@ -174,6 +216,103 @@ export function renderSettingsView(container, ctx) {
     if (confirm('This permanently deletes all encrypted chats, memories, tasks, study decks, and settings. Continue?')) {
       await vault.resetVault();
       location.reload();
+    }
+  });
+
+  // ML-KEM (Kyber-768) Quantum Encryption Workbench Handlers
+  const pkEl = container.querySelector('#kyber-pk-input');
+  const skEl = container.querySelector('#kyber-sk-input');
+  const msgEl = container.querySelector('#kyber-msg-input');
+  const outEl = container.querySelector('#kyber-output');
+  const statusEl = container.querySelector('#kyber-status');
+  const setKyberStatus = (txt, isErr = false) => {
+    if (!statusEl) return;
+    statusEl.style.color = isErr ? 'var(--rose)' : 'var(--emerald)';
+    statusEl.textContent = txt;
+  };
+
+  container.querySelector('#kyber-gen-btn')?.addEventListener('click', async () => {
+    try {
+      const pq = await getMlKem768();
+      const keys = pq.keygen();
+      pkEl.value = bufToB64(keys.publicKey);
+      skEl.value = bufToB64(keys.secretKey);
+      setKyberStatus('✅ New Quantum-Safe ML-KEM-768 Keys Generated!');
+    } catch (err) {
+      setKyberStatus(`Error: ${err.message}`, true);
+    }
+  });
+
+  container.querySelector('#kyber-paste-btn')?.addEventListener('click', async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      pkEl.value = text;
+      setKyberStatus('📋 Public Key pasted from clipboard!');
+    } catch {
+      pkEl.focus();
+      setKyberStatus('Please paste manually with Ctrl+V inside the Public Key box.', true);
+    }
+  });
+
+  container.querySelector('#kyber-copy-pk-btn')?.addEventListener('click', () => {
+    if (pkEl.value) actions.copyText(pkEl.value);
+  });
+  container.querySelector('#kyber-copy-sk-btn')?.addEventListener('click', () => {
+    if (skEl.value) actions.copyText(skEl.value);
+  });
+  container.querySelector('#kyber-copy-out-btn')?.addEventListener('click', () => {
+    if (outEl.value) actions.copyText(outEl.value);
+  });
+
+  container.querySelector('#kyber-lock-btn')?.addEventListener('click', async () => {
+    try {
+      const pubKeyStr = pkEl.value.trim();
+      const msg = msgEl.value;
+      if (!pubKeyStr || !msg) {
+        setKyberStatus('Please enter both Public Key and a message to lock.', true);
+        return;
+      }
+      const pq = await getMlKem768();
+      const publicKey = b64ToBuf(pubKeyStr);
+      const { cipherText, sharedSecret } = pq.encapsulate(publicKey);
+      const cryptoKey = await crypto.subtle.importKey('raw', sharedSecret, 'AES-GCM', false, ['encrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encodedMsg = new TextEncoder().encode(msg);
+      const encryptedContent = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, encodedMsg);
+      outEl.value = JSON.stringify({
+        algorithm: 'ML-KEM-768+AES-256-GCM',
+        kyberCipher: bufToB64(cipherText),
+        iv: bufToB64(iv),
+        data: bufToB64(new Uint8Array(encryptedContent)),
+      });
+      setKyberStatus('🔒 Data Locked with Post-Quantum Security!');
+    } catch (err) {
+      setKyberStatus(`Encryption Error: ${err.message || 'Check Public Key.'}`, true);
+    }
+  });
+
+  container.querySelector('#kyber-unlock-btn')?.addEventListener('click', async () => {
+    try {
+      const secKeyStr = skEl.value.trim();
+      const pkgStr = (msgEl.value.trim().startsWith('{') ? msgEl.value : outEl.value || msgEl.value).trim();
+      if (!secKeyStr || !pkgStr) {
+        setKyberStatus('Secret Key and Encrypted JSON package are required.', true);
+        return;
+      }
+      const pq = await getMlKem768();
+      const secretKey = b64ToBuf(secKeyStr);
+      const pkg = JSON.parse(pkgStr);
+      const sharedSecret = pq.decapsulate(b64ToBuf(pkg.kyberCipher), secretKey);
+      const cryptoKey = await crypto.subtle.importKey('raw', sharedSecret, 'AES-GCM', false, ['decrypt']);
+      const decryptedBuffer = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: b64ToBuf(pkg.iv) },
+        cryptoKey,
+        b64ToBuf(pkg.data)
+      );
+      outEl.value = new TextDecoder().decode(decryptedBuffer);
+      setKyberStatus('🔓 Data Unlocked Successfully!');
+    } catch {
+      setKyberStatus('Decryption Failed: Wrong Secret Key or invalid package.', true);
     }
   });
 }

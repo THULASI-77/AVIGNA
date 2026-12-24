@@ -44,12 +44,25 @@ export function renderChat(container, ctx) {
               ${((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : state.settings.apiKey) ? `${(state.settings.model || '').toLowerCase().startsWith('gpt-') ? 'OpenAI' : 'Gemini'} (${escapeHtml(state.settings.model || 'gemini-3.5-flash-lite')})` : 'Local Neural Fallback Mode'} • AES-256-GCM Encrypted
             </small>
           </div>
-          ${
-            state.settings.memoryEnabled
-              ? `<span class="badge badge-purple">Memory Active (${state.memories.length})</span>`
-              : `<span class="badge badge-amber">Memory Paused</span>`
-          }
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="chat-web-search-btn" class="badge ${state.settings.webSearchEnabled !== false ? 'badge-emerald' : 'badge-amber'}" style="border:none;cursor:pointer;" title="Toggle real-time Google Search grounding">
+              ${state.settings.webSearchEnabled !== false ? '🌐 Live Web Search: ON' : '🌐 Live Web Search: OFF'}
+            </button>
+            ${
+              state.settings.memoryEnabled
+                ? `<span class="badge badge-purple">Memory Active (${state.memories.length})</span>`
+                : `<span class="badge badge-amber">Memory Paused</span>`
+            }
+          </div>
         </div>
+        ${
+          !((state.settings.model || '').toLowerCase().startsWith('gpt-') ? state.settings.openaiApiKey : (state.settings.apiKey || state.settings.openaiApiKey))
+            ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);font-size:0.82rem;">
+                <span>⚠️ No AI API key connected yet — live web answers (e.g. cricket scores, news), PDFs &amp; image generation need a Gemini or OpenAI key.</span>
+                <button type="button" id="chat-open-settings-btn" class="btn btn-sm btn-primary" style="flex-shrink:0;">Connect Key</button>
+              </div>`
+            : ''
+        }
 
         <div id="chat-messages-box" class="chat-messages">
           ${
@@ -283,5 +296,13 @@ export function renderChat(container, ctx) {
 
   container.querySelector('#chat-mic-btn')?.addEventListener('click', () => {
     actions.dictateIntoChat();
+  });
+
+  container.querySelector('#chat-web-search-btn')?.addEventListener('click', () => {
+    actions.updateSettings({ webSearchEnabled: state.settings.webSearchEnabled === false });
+  });
+
+  container.querySelector('#chat-open-settings-btn')?.addEventListener('click', () => {
+    actions.navigate('settings');
   });
 }
