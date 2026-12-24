@@ -20,7 +20,11 @@ export function renderDashboard(container, ctx) {
   container.innerHTML = `
     <div class="card hero-card">
       <div>
-        <span class="badge badge-cyan">AVIGNA NEURAL COMMAND CENTER</span>
+        <div><span class="badge badge-cyan">AVIGNA NEURAL COMMAND CENTER</span></div>
+        <div class="quantum-security-badge" style="display: inline-flex; align-items: center; gap: 8px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-top: 8px; margin-bottom: 12px;">
+          <span>🛡️</span>
+          <span>Quantum-Safe: ML-KEM-768 (Kyber) + AES-256-GCM</span>
+        </div>
         <h1 class="hero-greeting">${getGreeting()}, ${escapeHtml(userName)}</h1>
         <p class="hero-tagline">
           <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks &amp; keys are protected with <strong>AES-256-GCM</strong>.
