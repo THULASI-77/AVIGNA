@@ -1,4 +1,4 @@
-const CACHE_NAME = 'avigna-shell-v5';
+const CACHE_NAME = 'avigna-shell-v14';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const SHELL_ASSETS = [
   './assets/icon-512.png',
   './js/app.js',
   './js/crypto.js',
+  './js/vendor/ml-kem.js',
   './js/gemini.js',
   './js/markdown.js',
   './js/voice.js',

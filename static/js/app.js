@@ -1003,6 +1003,36 @@ async function boot() {
   });
 
   document.getElementById('lock-vault-btn')?.addEventListener('click', () => actions.lockVault());
+  document.getElementById('sidebar-export-btn')?.addEventListener('click', async () => {
+    try {
+      const data = await vault.exportBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `avigna-encrypted-vault-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      toast('Encrypted vault (.json) downloaded!');
+    } catch (err) {
+      toast(`Export failed: ${err.message}`);
+    }
+  });
+  document.getElementById('sidebar-import-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const json = JSON.parse(await file.text());
+      await vault.importBackup(json);
+      toast('Vault imported! Enter the backup passphrase to unlock.');
+      actions.lockVault();
+    } catch {
+      toast('Import failed: invalid AVIGNA encrypted vault file.');
+    }
+  });
   document.getElementById('topbar-voice-btn')?.addEventListener('click', () => actions.navigate('voice'));
   document.getElementById('encryption-shield-btn')?.addEventListener('click', () => actions.openEncryptionInspector());
 

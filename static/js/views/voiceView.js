@@ -71,11 +71,21 @@ export function renderVoiceView(container, ctx) {
             </select>
           </div>
           <div>
-            <label class="field-label">Voice Engine</label>
-            <div class="list-row" style="padding:8px 12px;margin-top:2px;">
-              <small style="color:var(--text-secondary);">Native MediaRecorder (1.5s VAD)</small>
-              <span class="badge badge-emerald">Active</span>
+            <label class="field-label">Speech Speed</label>
+            <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;">
+              ${[0.8, 1.0, 1.2]
+                .map(
+                  (spd) => `
+                <button type="button" class="btn btn-sm voice-speed-btn ${Math.abs((voice.rate || 1.0) - spd) < 0.05 ? 'btn-primary' : 'btn-ghost'}" data-rate="${spd}">
+                  ${spd.toFixed(1)}x
+                </button>`
+                )
+                .join('')}
             </div>
+          </div>
+          <div>
+            <label class="field-label" for="voice-pitch-range">Voice Pitch (<span id="voice-pitch-val">${Number(voice.pitch || 1.0).toFixed(1)}</span>x)</label>
+            <input id="voice-pitch-range" type="range" min="0.7" max="1.4" step="0.1" value="${Number(voice.pitch || 1.0).toFixed(1)}" style="width:100%;margin-top:8px;accent-color:var(--cyan);" />
           </div>
         </div>
 
@@ -116,6 +126,22 @@ export function renderVoiceView(container, ctx) {
 
   const feed = container.querySelector('#voice-log-feed');
   if (feed) feed.scrollTop = feed.scrollHeight;
+  drawWaveform(container.querySelector('#voice-waveform'), null);
+
+  container.querySelectorAll('.voice-speed-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      voice.setRate(Number(btn.dataset.rate));
+      actions.toast(`JARVIS speech speed set to ${btn.dataset.rate}x`);
+      actions.renderCurrentView();
+    });
+  });
+
+  container.querySelector('#voice-pitch-range')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    voice.setPitch(val);
+    const lbl = container.querySelector('#voice-pitch-val');
+    if (lbl) lbl.textContent = val.toFixed(1);
+  });
 
   container.querySelector('#voice-start-btn')?.addEventListener('click', () => {
     state.ui.voiceError = '';
@@ -184,13 +210,24 @@ export function drawWaveform(canvas, data) {
 
   const barCount = data ? Math.min(32, data.length) : 32;
   const barW = w / barCount;
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, '#00e5ff');
+  grad.addColorStop(0.5, '#60a5fa');
+  grad.addColorStop(1, '#8b5cf6');
+  ctx.fillStyle = grad;
+  ctx.shadowColor = data ? 'rgba(0, 229, 255, 0.7)' : 'rgba(139, 92, 246, 0.25)';
+  ctx.shadowBlur = data ? 10 : 4;
+
   for (let i = 0; i < barCount; i++) {
-    const val = data ? data[i] / 255 : 0.08;
-    const barH = Math.max(4, val * (h - 10));
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, '#00e5ff');
-    grad.addColorStop(1, '#8b5cf6');
-    ctx.fillStyle = grad;
-    ctx.fillRect(i * barW + 3, (h - barH) / 2, Math.max(3, barW - 6), barH);
+    const val = data ? Math.max(0.12, data[i] / 255) : 0.1;
+    const barH = Math.max(5, val * (h - 10));
+    const x = i * barW + 3;
+    const y = (h - barH) / 2;
+    const bw = Math.max(4, barW - 6);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, bw, barH, 4);
+    else ctx.rect(x, y, bw, barH);
+    ctx.fill();
   }
+  ctx.shadowBlur = 0;
 }

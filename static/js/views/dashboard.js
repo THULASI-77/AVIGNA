@@ -23,8 +23,14 @@ export function renderDashboard(container, ctx) {
         <span class="badge badge-cyan">AVIGNA NEURAL COMMAND CENTER</span>
         <h1 class="hero-greeting">${getGreeting()}, ${escapeHtml(userName)}</h1>
         <p class="hero-tagline">
-          <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks & keys are protected with <strong>AES-256-GCM</strong>.
+          <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks &amp; keys are protected with <strong>AES-256-GCM</strong>.
         </p>
+        <div class="dash-starter-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Summarize my day and organize my top priorities.">✨ Summarize my day</button>
+          <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Help me debug Python code step by step and explain common pitfalls.">🐍 Debug Python code</button>
+          <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Quiz me on Artificial Intelligence with 5 intermediate multiple-choice questions.">🧠 Quiz me on AI</button>
+          <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Translate this cleanly into Telugu (తెలుగు) with pronunciation: Hello! How is your study session going today?">🇮🇳 Translate to Telugu</button>
+        </div>
         <form id="dash-quick-chat-form" class="hero-prompt-row">
           <input id="dash-quick-input" type="text" class="glass-input" placeholder="Ask AVIGNA anything, or give a command..." required />
           <button type="submit" class="btn btn-primary">Ask AVIGNA</button>
@@ -192,6 +198,16 @@ export function renderDashboard(container, ctx) {
       </div>
     </div>
   `;
+
+  container.querySelectorAll('.dash-chip-btn').forEach((chip) => {
+    chip.addEventListener('click', async () => {
+      const promptText = chip.dataset.prompt;
+      if (!promptText) return;
+      const inp = container.querySelector('#dash-quick-input');
+      if (inp) inp.value = promptText;
+      await actions.quickAskFromDashboard(promptText);
+    });
+  });
 
   container.querySelector('#dash-quick-chat-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();

@@ -50,6 +50,14 @@ export class JarvisVoiceEngine {
     this.lang = lang;
   }
 
+  setRate(rate) {
+    this.rate = Math.min(2.0, Math.max(0.5, Number(rate) || 1.0));
+  }
+
+  setPitch(pitch) {
+    this.pitch = Math.min(2.0, Math.max(0.5, Number(pitch) || 1.0));
+  }
+
   setMuted(muted) {
     this.muted = muted;
     if (muted) this.stopSpeaking();
