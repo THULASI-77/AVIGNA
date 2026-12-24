@@ -314,20 +314,19 @@ async function runFreeCloudImage(cleanPrompt) {
     .trim() || cleanPrompt;
   const trimmedSubject = visualSubject.slice(0, 180);
 
-  const attemptSizes = [768, 512];
-  for (let idx = 0; idx < attemptSizes.length; idx++) {
-    const sz = attemptSizes[idx];
+  const urls = [
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}`,
+    `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}?nologo=true`,
+  ];
+  for (let idx = 0; idx < urls.length; idx++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 22000);
+    const timer = setTimeout(() => ctrl.abort(), 35000);
     try {
-      const imgRes = await fetch(
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(trimmedSubject)}?width=${sz}&height=${sz}&nologo=true`,
-        { signal: ctrl.signal }
-      );
+      const imgRes = await fetch(urls[idx], { signal: ctrl.signal });
       clearTimeout(timer);
       if (imgRes.ok) {
         const blob = await imgRes.blob();
-        if (blob.size > 500) {
+        if (blob.size > 1000) {
           const imageDataUrl = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onloadend = () => resolve(String(reader.result || ''));
@@ -343,13 +342,13 @@ async function runFreeCloudImage(cleanPrompt) {
           };
         }
       }
-      if (idx === 0 && [429, 500, 502, 503, 504].includes(imgRes.status)) {
-        await new Promise((r) => setTimeout(r, 1800));
+      if (idx === 0 && [402, 429, 500, 502, 503, 504].includes(imgRes.status)) {
+        await new Promise((r) => setTimeout(r, 3500));
         continue;
       }
     } catch {
       clearTimeout(timer);
-      if (idx === 0) await new Promise((r) => setTimeout(r, 1500));
+      if (idx === 0) await new Promise((r) => setTimeout(r, 2500));
     }
   }
 
