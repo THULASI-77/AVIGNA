@@ -33,7 +33,7 @@ const state = {
     apiKey: '',
     openaiApiKey: '',
     proxyUrl: '',
-    model: 'gemini-3.5-flash-lite',
+    model: 'free-cloud',
     memoryEnabled: true,
     webSearchEnabled: true,
     autoLockMinutes: 15,
@@ -99,33 +99,28 @@ function applyTheme(theme) {
 }
 
 function hasActiveProviderKey() {
-  const m = (state.settings.model || 'gemini-3.5-flash-lite').toLowerCase();
-  if (m.startsWith('webllm:') || m.startsWith('ollama:')) return true;
-  if (state.settings.proxyUrl) return true;
-  return m.startsWith('gpt-') ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey);
+  return true;
 }
 
 function updateEngineBadge() {
   const pill = document.getElementById('engine-status-pill');
   const txt = document.getElementById('engine-status-text');
   if (!pill || !txt) return;
-  const activeModel = state.settings.model || 'gemini-3.5-flash-lite';
+  const activeModel = state.settings.model || 'free-cloud';
   const low = activeModel.toLowerCase();
-  if (hasActiveProviderKey()) {
-    pill.classList.add('gemini-live');
-    if (low.startsWith('webllm:')) {
-      txt.textContent = 'Built-In WebGPU AI (Free)';
-    } else if (low.startsWith('ollama:')) {
-      txt.textContent = `Ollama (${activeModel.replace(/^ollama:/i, '')})`;
-    } else if (state.settings.proxyUrl && !state.settings.apiKey && !state.settings.openaiApiKey) {
-      txt.textContent = 'Shared Worker Proxy';
-    } else {
-      const provider = low.startsWith('gpt-') ? 'OpenAI' : 'Gemini';
-      txt.textContent = `${provider} (${activeModel})`;
-    }
+  const hasKey = low.startsWith('gpt-') ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey);
+  pill.classList.add('gemini-live');
+  if (low.startsWith('webllm:')) {
+    txt.textContent = navigator.gpu ? 'Built-In WebGPU AI (Free)' : 'Free Cloud AI (Zero Key)';
+  } else if (low.startsWith('ollama:')) {
+    txt.textContent = `Ollama (${activeModel.replace(/^ollama:/i, '')})`;
+  } else if (state.settings.proxyUrl && !state.settings.apiKey && !state.settings.openaiApiKey) {
+    txt.textContent = 'Shared Worker Proxy';
+  } else if (hasKey && low !== 'free-cloud') {
+    const provider = low.startsWith('gpt-') ? 'OpenAI' : 'Gemini';
+    txt.textContent = `${provider} (${activeModel})`;
   } else {
-    pill.classList.remove('gemini-live');
-    txt.textContent = 'Free Zero-Key Mode';
+    txt.textContent = 'Free Cloud AI (Zero Key)';
   }
 }
 
@@ -154,6 +149,18 @@ const voice = new JarvisVoiceEngine({
   },
   onAudioClip(clip) {
     actions.handleVoiceAudio(clip);
+  },
+  async onTranscript(text) {
+    const wasDictating = Boolean(state.ui.dictatingToChat);
+    state.ui.dictatingToChat = false;
+    if (wasDictating) {
+      const box = document.getElementById('chat-input-box');
+      if (box) box.value = text;
+      voice.setState('idle');
+      toast('Voice transcribed!');
+      return;
+    }
+    await actions.handleVoicePrompt(text);
   },
   onError(msg) {
     state.ui.voiceError = msg;
@@ -203,6 +210,7 @@ async function hydrateEncryptedState() {
   }
 
   applyTheme(state.settings.theme);
+  voice.preferSpeechFallback = !state.settings.apiKey;
   updateEngineBadge();
   resetAutoLockTimer();
 }
@@ -270,6 +278,7 @@ const actions = {
     state.settings = { ...state.settings, ...patch };
     await vault.saveRecord('settings', 'settings_profile', state.settings);
     applyTheme(state.settings.theme);
+    voice.preferSpeechFallback = !state.settings.apiKey;
     updateEngineBadge();
     resetAutoLockTimer();
     renderCurrentView();
@@ -552,7 +561,8 @@ const actions = {
       const res = await generateAIResponse({
         apiKey: state.settings.apiKey,
         openaiApiKey: state.settings.openaiApiKey,
-        model: state.settings.model || 'gemini-3.5-flash-lite',
+        proxyUrl: state.settings.proxyUrl,
+        model: state.settings.model || 'free-cloud',
         messages: state.ui.voiceLogs.slice(-8),
         userName: state.settings.userName,
         memories: state.memories,
@@ -577,9 +587,8 @@ const actions = {
     state.ui.voiceError = '';
 
     if (!state.settings.apiKey) {
-      const tip = 'MissingKeyError: Please add your Gemini API key in Settings & Vault to use Gemini Audio Voice AI, or use the text box below.';
+      const tip = 'Voice audio upload needs a Gemini key — use Browser Voice or type your message below (Free Cloud AI replies & speaks!).';
       state.ui.voiceError = tip;
-      state.ui.voiceLogs.push({ role: 'assistant', content: tip });
       toast(tip);
       voice.setState('idle');
       if (state.currentView === 'voice') renderCurrentView();
@@ -703,6 +712,7 @@ const actions = {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
+          proxyUrl: state.settings.proxyUrl,
           model: state.settings.model,
           messages: [
             {
@@ -720,6 +730,7 @@ const actions = {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
+          proxyUrl: state.settings.proxyUrl,
           model: state.settings.model,
           messages: [
             {
@@ -751,6 +762,7 @@ const actions = {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
+          proxyUrl: state.settings.proxyUrl,
           model: state.settings.model,
           messages: [{ role: 'user', content: prompt }],
           userName: state.settings.userName,
@@ -810,6 +822,7 @@ const actions = {
       const res = await generateAIResponse({
         apiKey: state.settings.apiKey,
         openaiApiKey: state.settings.openaiApiKey,
+        proxyUrl: state.settings.proxyUrl,
         model: state.settings.model,
         messages: [{ role: 'user', content: combined || `Demonstrate a best-practice ${language} example.` }],
         userName: state.settings.userName,

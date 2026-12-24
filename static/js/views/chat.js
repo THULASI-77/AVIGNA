@@ -10,22 +10,22 @@ export function renderChat(container, ctx) {
   const activeSession = state.conversations.find((c) => c.id === activeId);
   const messages = state.chatMessages[activeId] || [];
   const pendingAtts = state.ui.pendingAttachments || [];
-  const modelVal = String(state.settings.model || 'gemini-3.5-flash-lite');
+  const modelVal = String(state.settings.model || 'free-cloud');
   const modelLower = modelVal.toLowerCase();
   const isOpenAI = modelLower.startsWith('gpt-');
   const isWebLLM = modelLower.startsWith('webllm:');
   const isOllama = modelLower.startsWith('ollama:');
   const hasProxy = Boolean((state.settings.proxyUrl || '').trim());
-  const hasLiveKey = isWebLLM || isOllama || hasProxy || (isOpenAI ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey));
+  const hasKey = isOpenAI ? Boolean(state.settings.openaiApiKey) : Boolean(state.settings.apiKey);
   const engineSubtitle = isWebLLM
-    ? `Built-In WebGPU AI (${escapeHtml(modelVal.slice(7))})`
+    ? (navigator.gpu ? `Built-In WebGPU AI (${escapeHtml(modelVal.slice(7))})` : 'Free Cloud AI (Zero Key)')
     : isOllama
       ? `Local Ollama (${escapeHtml(modelVal.slice(7))})`
-      : hasProxy && !(isOpenAI ? state.settings.openaiApiKey : state.settings.apiKey)
+      : hasProxy && !hasKey
         ? `Shared Cloud Proxy (${escapeHtml(modelVal)})`
-        : hasLiveKey
+        : hasKey && modelLower !== 'free-cloud'
           ? `${isOpenAI ? 'OpenAI' : 'Gemini'} (${escapeHtml(modelVal)})`
-          : 'Free Zero-Key Mode (Instant Wiki & News)';
+          : 'Free Cloud AI (Zero Key)';
 
   container.innerHTML = `
     <div class="chat-layout">
@@ -71,18 +71,6 @@ export function renderChat(container, ctx) {
             }
           </div>
         </div>
-        ${
-          !(hasLiveKey || state.settings.apiKey || state.settings.openaiApiKey)
-            ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);font-size:0.82rem;">
-                <span>✨ <strong>Zero-Key Mode:</strong> Instant knowledge search works with no key, or enable <strong>Built-In WebGPU AI</strong> for full ChatGPT-style answers for free!</span>
-                <div style="display:flex;gap:6px;flex-shrink:0;">
-                  <button type="button" id="chat-enable-webllm-btn" class="btn btn-sm btn-primary">⚡ Use Free Built-In AI (No Key)</button>
-                  <button type="button" id="chat-open-settings-btn" class="btn btn-sm btn-outline-cyan">Connect Key</button>
-                </div>
-              </div>`
-            : ''
-        }
-
         <div id="chat-messages-box" class="chat-messages">
           ${
             messages.length === 0

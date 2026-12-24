@@ -223,7 +223,26 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
   const cleanGeminiKey = (apiKey || '').trim();
   const cleanOpenAIKey = (openaiApiKey || '').trim();
   if (!cleanGeminiKey && !cleanOpenAIKey) {
-    throw new Error('Add a Gemini or OpenAI API key in Settings & Vault to generate images.');
+    const imgRes = await fetch(
+      `https://image.pollinations.ai/prompt/${encodeURIComponent(cleanPrompt)}?width=768&height=768&nologo=true`
+    );
+    if (!imgRes.ok) {
+      throw new Error(`Free image generator unavailable (${imgRes.status}).`);
+    }
+    const blob = await imgRes.blob();
+    const imageDataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to decode generated image.'));
+      reader.readAsDataURL(blob);
+    });
+    return {
+      imageDataUrl,
+      mimeType: blob.type || 'image/jpeg',
+      caption: cleanPrompt,
+      modelUsed: 'pollinations-free',
+      provider: 'Free Cloud AI',
+    };
   }
 
   const preferOpenAI =
@@ -328,11 +347,46 @@ export async function generateAIImage({ apiKey = '', openaiApiKey = '', model = 
   }
 }
 
+async function runFreeCloudAI({ messages, systemInstruction, taskType = 'chat' }) {
+  const formatted = [
+    ...(systemInstruction ? [{ role: 'system', content: String(systemInstruction) }] : []),
+    ...messages.map((m) => {
+      const base = toOpenAIMessage(m);
+      if (Array.isArray(base.content)) {
+        return { role: base.role, content: base.content.map((p) => p.text || '').join(' ') };
+      }
+      return base;
+    }),
+  ];
+  const invoke = async () => {
+    const res = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai',
+        messages: formatted,
+        temperature: taskType === 'study-quiz' || taskType === 'study-flashcards' ? 0.3 : 0.7,
+      }),
+    });
+    const parsed = await res.json().catch(() => ({}));
+    return { res, parsed };
+  };
+  let { res, parsed } = await invoke();
+  if (!res.ok && (res.status === 429 || res.status >= 500)) {
+    await new Promise((r) => setTimeout(r, 2500));
+    ({ res, parsed } = await invoke());
+  }
+  if (!res.ok) throw new Error(parsed?.error?.message || `Free Cloud AI error (${res.status})`);
+  const text = parsed?.choices?.[0]?.message?.content || '';
+  if (!text.trim()) throw new Error('Empty response from Free Cloud AI');
+  return text.trim();
+}
+
 let webllmEngineCache = { modelId: '', engine: null };
 
-async function runWebLLMResponse({ modelId, messages, systemInstruction, onProgress }) {
+async function runWebLLMResponse({ modelId, messages, systemInstruction, onProgress, taskType = 'chat' }) {
   if (!navigator.gpu) {
-    throw new Error('WebGPU is unavailable in this browser. Enable WebGPU (Chrome/Edge) or connect a Gemini API key / Cloudflare Worker URL in Settings.');
+    return await runFreeCloudAI({ messages, systemInstruction, taskType });
   }
   const cleanId = String(modelId || 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC').replace(/^webllm:/i, '').trim();
   const webllm = await import('https://esm.run/@mlc-ai/web-llm');
@@ -341,7 +395,6 @@ async function runWebLLMResponse({ modelId, messages, systemInstruction, onProgr
       (v, i, a) => v && a.indexOf(v) === i
     );
     let loadedEngine = null;
-    let lastErr = null;
     for (const cid of candidates) {
       try {
         loadedEngine = await webllm.CreateMLCEngine(cid, {
@@ -351,12 +404,12 @@ async function runWebLLMResponse({ modelId, messages, systemInstruction, onProgr
         });
         webllmEngineCache = { modelId: cid, engine: loadedEngine };
         break;
-      } catch (e) {
-        lastErr = e;
+      } catch {
+        // try next variant or cloud fallback
       }
     }
     if (!webllmEngineCache.engine) {
-      throw lastErr || new Error('Could not initialize WebLLM model.');
+      return await runFreeCloudAI({ messages, systemInstruction, taskType });
     }
   }
   const formatted = [
@@ -466,15 +519,20 @@ export async function generateAIResponse({
   const geminiModel = routeToGeminiFallback ? 'gemini-3.5-flash-lite' : selectedModel;
   const systemInstruction = buildSystemPrompt({ userName, memories, memoryEnabled, modePrompt });
 
-  // Built-in 100% Free In-Browser WebGPU LLM (Zero API Key)
+  // Built-in 100% Free In-Browser WebGPU LLM (auto-falls back to Free Cloud AI on mobile)
   if (selectedModel.toLowerCase().startsWith('webllm:')) {
-    const text = await runWebLLMResponse({
-      modelId: selectedModel,
-      messages,
-      systemInstruction,
-      onProgress,
-    });
-    return { text: text || '(Empty response from Built-in WebLLM)', engine: 'webllm' };
+    try {
+      const text = await runWebLLMResponse({
+        modelId: selectedModel,
+        messages,
+        systemInstruction,
+        onProgress,
+        taskType,
+      });
+      return { text: text || '(Empty response)', engine: navigator.gpu ? 'webllm' : 'free-cloud' };
+    } catch {
+      // fall through to zero-key cloud / local context below
+    }
   }
 
   // Local PC Ollama Support (Zero API Key)
@@ -634,7 +692,15 @@ export async function generateAIResponse({
     }
   }
 
-  // Free Zero-Key Mode: try live local websearch / Wikipedia before static fallback
+  // Free Zero-Key Mode: use Free Cloud AI first (works on mobile & PC without any API key), then local websearch/Wiki/offline
+  if (selectedModel.toLowerCase() === 'free-cloud' || (!cleanGeminiKey && !cleanOpenAIKey && !cleanProxy)) {
+    try {
+      const cloudText = await runFreeCloudAI({ messages, systemInstruction, taskType });
+      if (cloudText) return { text: cloudText, engine: 'free-cloud' };
+    } catch {
+      // offline or temporary rate issue -> try free knowledge lookup / offline helper
+    }
+  }
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
   if (taskType === 'chat' && lastUserMsg) {
     const freeResult = await fetchFreeInstantContext(lastUserMsg);
@@ -754,7 +820,7 @@ function runLocalFallback({ prompt, userName, memories, memoryEnabled, taskType,
     }
   }
 
-  return `⚠️ **No Live Gemini or OpenAI API Key Connected Yet**\n\nI cannot check real-time web results, live cricket matches, or run full AI reasoning for *"${p}"* until you connect an API key.\n\n### Connect in 30 seconds:\n1. Open **Settings & Vault** from the sidebar.\n2. Select **\`gemini-3.8-flash\`** or **\`gemini-3.5-flash-lite\`** and paste your Google Gemini API key (your key is **ML-KEM-768 + AES-256-GCM encrypted** locally).\n3. Ask your question again — live Google Search, PDF analysis, Image Generation, and full ChatGPT/Gemini intelligence will work immediately!${memHint}`;
+  return `### AVIGNA Offline Helper\n\nI couldn't reach **Free Cloud AI** right now (you may be offline), so I'm answering locally for *"${p}"*.\n\n**What works even offline:**\n- Math expressions (try \`24 * 17 + 8\`)\n-Encrypted Notes, Tasks, Flashcards, Coding Lab live preview & Study Pomodoro timer${memHint}`;
 }
 
 function buildLocalStudyReply(mode, level, prompt) {

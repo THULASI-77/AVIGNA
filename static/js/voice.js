@@ -5,9 +5,10 @@
  */
 
 export class JarvisVoiceEngine {
-  constructor({ onStateChange, onAudioClip, onInterim, onError, onAudioLevel }) {
+  constructor({ onStateChange, onAudioClip, onTranscript, onInterim, onError, onAudioLevel }) {
     this.onStateChange = onStateChange || (() => {});
     this.onAudioClip = onAudioClip || (() => {});
+    this.onTranscript = onTranscript || (() => {});
     this.onInterim = onInterim || (() => {});
     this.onError = onError || (() => {});
     this.onAudioLevel = onAudioLevel || (() => {});
@@ -16,6 +17,8 @@ export class JarvisVoiceEngine {
     this.muted = false;
     this.rate = 1.0;
     this.pitch = 1.0;
+    this.preferSpeechFallback = true;
+    this.recognition = null;
     this.state = 'idle'; // idle | recording | thinking | speaking
 
     this.mediaRecorder = null;
@@ -66,6 +69,16 @@ export class JarvisVoiceEngine {
   async startListening() {
     if (this.state === 'recording') {
       this.stopListening();
+      return;
+    }
+
+    if (this.preferSpeechFallback) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        this.startBrowserSpeechFallback(SR);
+        return;
+      }
+      this.onError('Browser voice capture is unavailable here — type in the backup box below to chat with Free Cloud AI!');
       return;
     }
 
@@ -194,7 +207,60 @@ export class JarvisVoiceEngine {
     }
   }
 
+  startBrowserSpeechFallback(SR) {
+    this.stopSpeaking();
+    try {
+      const rec = new SR();
+      this.recognition = rec;
+      rec.lang = this.lang || 'en-IN';
+      rec.continuous = false;
+      rec.interimResults = true;
+      let finalText = '';
+      this.setState('recording');
+      this.onInterim('Listening (Zero-Key Browser Voice)... Speak clearly.');
+
+      rec.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) finalText += t + ' ';
+          else interim += t;
+        }
+        this.onInterim((finalText + interim).trim() || 'Listening...');
+      };
+      rec.onerror = (ev) => {
+        this.recognition = null;
+        this.setState('idle');
+        const msg = ev?.error === 'not-allowed'
+          ? 'Microphone permission denied. Allow mic access in browser settings or use the text box below.'
+          : 'Browser voice recognition unavailable here — type your message in the box below (Free AI will reply & speak!).';
+        this.onError(msg);
+      };
+      rec.onend = () => {
+        this.recognition = null;
+        const clean = finalText.trim();
+        if (clean) {
+          this.onTranscript(clean);
+        } else if (this.state === 'recording') {
+          this.setState('idle');
+          this.onInterim('No speech detected. Tap Start Listening or type below.');
+        }
+      };
+      rec.start();
+    } catch {
+      this.recognition = null;
+      this.setState('idle');
+      this.onError('Browser voice recognition unavailable — type your message in the box below.');
+    }
+  }
+
   stopListening() {
+    if (this.recognition) {
+      try {
+        this.recognition.stop();
+      } catch {}
+      this.recognition = null;
+    }
     if (this.vadTimer) {
       cancelAnimationFrame(this.vadTimer);
       this.vadTimer = null;

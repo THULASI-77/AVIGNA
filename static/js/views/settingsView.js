@@ -34,13 +34,14 @@ export function renderSettingsView(container, ctx) {
       <div class="card">
         <div class="card-header">
           <h3 class="card-title">Multi-Model AI Intelligence</h3>
-          <span class="badge ${(s.apiKey || s.openaiApiKey) ? 'badge-emerald' : 'badge-amber'}">${(s.apiKey || s.openaiApiKey) ? 'API Key Encrypted' : 'Demo Mode'}</span>
+          <span class="badge badge-emerald">${(s.apiKey || s.openaiApiKey) ? 'API Key Encrypted' : 'Zero-Key AI Ready'}</span>
         </div>
         <form id="settings-ai-form" style="display:flex;flex-direction:column;gap:12px;">
           <div>
             <label class="field-label" for="aiModelSelect">Active AI Model</label>
             <select id="aiModelSelect" class="glass-select">
-              <option value="gemini-3.5-flash-lite" ${(s.model || 'gemini-3.5-flash-lite') === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Free Tier Recommended)</option>
+              <option value="free-cloud" ${(s.model || 'free-cloud') === 'free-cloud' ? 'selected' : ''}>Free Cloud AI (Zero API Key — Mobile &amp; PC Ready)</option>
+              <option value="gemini-3.5-flash-lite" ${s.model === 'gemini-3.5-flash-lite' ? 'selected' : ''}>gemini-3.5-flash-lite (Optional Gemini Key)</option>
               <option value="gemini-3.8-flash" ${s.model === 'gemini-3.8-flash' ? 'selected' : ''}>gemini-3.8-flash (Free Tier Text • Flagship Flash)</option>
               <option value="gemini-3.6-flash" ${s.model === 'gemini-3.6-flash' ? 'selected' : ''}>gemini-3.6-flash (Fast Reasoning)</option>
               <option value="webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC" ${s.model === 'webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC' ? 'selected' : ''}>Built-In WebGPU AI: Qwen 2.5 0.5B (Zero Key Needed)</option>
@@ -53,7 +54,7 @@ export function renderSettingsView(container, ctx) {
           </div>
           <div>
             <label class="field-label" for="set-model-custom">Or Custom Model ID (Optional override)</label>
-            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.8-flash or webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC" value="${['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra','webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC','webllm:Llama-3.2-1B-Instruct-q4f32_1-MLC','ollama:llama3.2'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
+            <input id="set-model-custom" type="text" class="glass-input" placeholder="e.g. gemini-3.8-flash or webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC" value="${['free-cloud','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-4-neon','gemini-4-hydrogen','gpt-6.3-astra','webllm:Qwen2.5-0.5B-Instruct-q4f16_1-MLC','webllm:Llama-3.2-1B-Instruct-q4f32_1-MLC','ollama:llama3.2'].includes(s.model) ? '' : escapeHtml(s.model || '')}" />
           </div>
           <div>
             <label class="field-label" for="set-apikey">Google Gemini API Key (Stored AES-256-GCM Encrypted)</label>
