@@ -356,8 +356,8 @@ export function renderDashboard(container, ctx) {
     ctx.fillText('• Global Edge Stack: USA WebGPU • UK ONNX • UAE Vault • AU Vector', 70, 265);
     ctx.fillText('• Multilingual Voice AI, Study Studio & Coding Lab', 70, 320);
     ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 28px system-ui, sans-serif';
-    ctx.fillText('Invented & Founded by Thulasi Ranganath (@THULASI-77)', 70, 570);
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText('Invented & Founded by Thulasi Ranganath Pottigari (@THULASI-77)', 70, 570);
     const link = document.createElement('a');
     link.download = 'AVIGNA-Global-Edition-Card.png';
     link.href = canvas.toDataURL('image/png');

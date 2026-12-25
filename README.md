@@ -1,6 +1,6 @@
-# AVIGNA AI Study Assistant
+# AVIGNA AI Study Assistant (AVIGNA AI Studio)
 
-**Invented & Founded by Thulasi Ranganath**  
+**Invented, Designed & Founded by Thulasi Ranganath Pottigari (`@THULASI-77`, alias `Thulasi Ranganath`)**  
 *Zero-Knowledge Post-Quantum Personal AI Study & Coding Companion*
 
 - **Live Web App (Dark-Neon Ultimate):** [https://thulasi-77.github.io/AVIGNA/](https://thulasi-77.github.io/AVIGNA/)
@@ -11,22 +11,25 @@
 ---
 
 ## About the Inventor & Founder
-**AVIGNA AI Study Assistant** was invented, designed, and built by **Thulasi Ranganath** (`@THULASI-77`) as a privacy-first, student-focused personal AI workspace that runs directly in the browser (PWA), on desktop (`AVIGNA.exe`), and on mobile without requiring mandatory cloud accounts or paid API keys.
+**AVIGNA AI Study Assistant (AVIGNA AI Studio)** was invented, designed, and founded by **Thulasi Ranganath Pottigari** (`@THULASI-77` / `Thulasi Ranganath`) as a privacy-first, student-focused personal AI workspace that runs directly in the browser (PWA), on desktop (`AVIGNA.exe`), and on mobile without requiring mandatory cloud accounts or paid API keys.
 
-## Key Features & Global Security Architecture
+## Global Super-Tech Core v2.0 & Security Architecture
 - **Hybrid Post-Quantum & Zero-Knowledge Encryption:**
-  - **ML-KEM-768 (NIST FIPS 203 / Kyber)** + **AES-256-GCM** local encryption (PBKDF2-SHA256 key derivation).
-  - **ML-DSA-65 (NIST FIPS 204 / Dilithium)** & **SLH-DSA (NIST FIPS 205 / SPHINCS+)** quantum digital signatures and signed encrypted `.json` vault backups.
-  - **100% Client-Side Local Storage (0-Cloud):** Chats, personal memories, study notes, flashcards, code snippets, tasks, and optional API keys remain encrypted locally on your device.
+  - **USA NIST ML-KEM-768 (Kyber / FIPS 203)** + **AES-256-GCM** local encryption (PBKDF2-SHA256 key derivation).
+  - **ML-DSA-65 (FIPS 204)** & **SLH-DSA (FIPS 205)** quantum digital signatures and signed encrypted `.json` vault backups.
+  - **Germany BSI Zero-Knowledge Architecture (0-Cloud):** Chats, personal memories, study notes, flashcards, code snippets, tasks, and optional API keys remain encrypted locally on your device.
+- **Global Edge Modules:**
+  - **USA:** WebGPU & WebAssembly Hardware Engine + WebLLM offline inference.
+  - **UK:** Client-side ONNX/Hybrid Edge Neural Core.
+  - **UAE / Dubai:** FIDO2 / WebAuthn Biometric Sovereign Vault readiness check.
+  - **Australia:** Instant 1200×675 HD Canvas Study Card Exporter.
+  - **Japan:** WebGPU Hardware Detection & 10-bit visual workspace engine.
 - **Zero-Key & Multi-Engine AI Routing:**
-  - Works out of the box using **Built-in Free Cloud AI** (no API key needed), **WebGPU Edge AI** (`navigator.gpu` hardware acceleration / WebLLM / WebAssembly fallback), **Local Ollama**, or optional user-supplied **Google Gemini** (`gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`, etc.), **OpenAI** (`gpt-6.3-astra`), or a custom **Cloudflare Worker proxy** (`cloudflare-worker/worker.js`).
-- **AI Study Studio:** Concept Explainer, Notes Summarizer, Client-Side OCR Scanner (`Tesseract.js`), Step-by-Step Math Solver, Interactive Graded Quizzes, Encrypted 3D Flip Flashcards, Pomodoro Timer, and PDF / Markdown export.
-- **JARVIS / Voice AI:** MediaRecorder + Gemini / Deepgram / Whisper audio transcription, Browser Web Speech fallback, live AudioContext waveform visualizer, speed controls (`0.8x`–`1.2x`), and English / Telugu / Hindi voice support.
-- **AI Coding Lab:** Generate, explain line-by-line, debug, optimize, and test HTML/CSS/JS live inside a sandboxed preview frame.
-- **Offline PWA & Desktop Ready:** Installable Progressive Web App (`manifest.json` + Service Worker + `.well-known/assetlinks.json` TWA template) and Windows desktop application (`desktop_app.py`).
+  - Built-in **Free Cloud AI**, **Local WebGPU Offline AI**, **Local Ollama**, or optional user-supplied **Google Gemini** (`gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`), **OpenAI** (`gpt-6.3-astra`), or a custom **Cloudflare Worker proxy** (`cloudflare-worker/worker.js`).
+- **AI Image Studio & Live Synthesis Visuals:** Prompt-enhanced safe HD generation, Google Nano Banana (`gemini-nano-banana-2.1`) support, and 1-click **Puter Free FLUX HD** rendering.
+- **AI Study Studio, Voice AI & Coding Lab:** Client-side `Tesseract.js` OCR, Step-by-Step Math, Quizzes, 3D Flashcards, Pomodoro Timer, PDF export, MediaRecorder/Speech Voice AI, and 7-language Coding Lab with sandboxed preview.
 
-## Running Locally
-```powershell
-python server.py
-```
-Then open `http://127.0.0.1:8765` in Chrome or Edge.
+## Copyright & Ownership
+Copyright (c) 2026 **Thulasi Ranganath Pottigari (`@THULASI-77`)**. All Rights Reserved.
+
+AVIGNA AI Study Assistant (AVIGNA AI Studio) is an original software creation invented, designed, and founded by **Thulasi Ranganath Pottigari**. Unauthorized copying, redistribution, or false ownership claims are strictly prohibited.
