@@ -72,6 +72,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div id="inAppBanner" class="hidden" style="position:relative;z-index:200;background:#fff3cd;color:#664d03;padding:10px 16px;text-align:center;font-size:0.84rem;font-weight:600;">
@@ -117,9 +118,21 @@
         <p class="vault-desc">
           Create your master passphrase to encrypt all chats, memories, tasks, study decks, code snippets, and your AI API keys (Gemini &amp; ChatGPT) locally with <strong>AES-256-GCM</strong> before storage.
         </p>
+        <div id="google-signin-box-setup" style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:12px;">
+          <div id="google-gsi-setup-btn"></div>
+          <div id="google-gsi-fallback-note" style="font-size:0.78rem;color:var(--text-secondary);text-align:center;">Loading Google Sign-In...</div>
+          <div style="width:100%;display:flex;align-items:center;gap:10px;color:var(--text-secondary);font-size:0.76rem;margin-top:4px;">
+            <span style="flex:1;height:1px;background:var(--border-subtle);"></span>
+            <span>or create a local encrypted account</span>
+            <span style="flex:1;height:1px;background:var(--border-subtle);"></span>
+          </div>
+        </div>
         <form id="vault-setup-form" class="vault-form">
           <label class="field-label" for="setup-name">Your Name</label>
           <input id="setup-name" type="text" class="glass-input" placeholder="e.g. Commander" value="Commander" maxlength="40" required />
+
+          <label class="field-label" for="setup-email">Account Email (Optional)</label>
+          <input id="setup-email" type="email" class="glass-input" placeholder="e.g. you@gmail.com (optional)" maxlength="80" />
 
           <label class="field-label" for="setup-pass">Master Vault Passphrase</label>
           <input id="setup-pass" type="password" class="glass-input" placeholder="Minimum 6 characters" minlength="6" required />
@@ -142,6 +155,14 @@
         <p class="vault-desc">
           Your AVIGNA workspace and AI API keys (Gemini &amp; ChatGPT) are encrypted with <strong>AES-256-GCM</strong>. Enter your master passphrase to derive your decryption key in memory.
         </p>
+        <div id="google-signin-box-unlock" style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:12px;">
+          <div id="google-gsi-unlock-btn"></div>
+          <div style="width:100%;display:flex;align-items:center;gap:10px;color:var(--text-secondary);font-size:0.76rem;margin-top:4px;">
+            <span style="flex:1;height:1px;background:var(--border-subtle);"></span>
+            <span>or unlock with passphrase</span>
+            <span style="flex:1;height:1px;background:var(--border-subtle);"></span>
+          </div>
+        </div>
         <form id="vault-unlock-form" class="vault-form">
           <label class="field-label" for="unlock-pass">Master Vault Passphrase</label>
           <input id="unlock-pass" type="password" class="glass-input" placeholder="Enter your passphrase" required autofocus />
@@ -243,6 +264,13 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div id="account-user-pill" style="display:none;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border-subtle);margin-bottom:6px;">
+          <img id="account-user-avatar" src="./assets/avigna-logo.jpg" alt="Account avatar" style="width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0;" />
+          <div style="min-width:0;flex:1;">
+            <div id="account-user-name" style="font-size:0.78rem;font-weight:700;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+            <div id="account-user-email" style="font-size:0.68rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+          </div>
+        </div>
         <div class="engine-pill" id="engine-status-pill">
           <span class="status-dot"></span>
           <span id="engine-status-text">Local Neural Mode</span>

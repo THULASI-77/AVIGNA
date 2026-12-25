@@ -266,7 +266,42 @@ async function hydrateEncryptedState() {
   applyTheme(state.settings.theme);
   voice.preferSpeechFallback = !state.settings.apiKey;
   updateEngineBadge();
+  syncAccountPill();
   resetAutoLockTimer();
+}
+
+const GOOGLE_CLIENT_ID = '1097109653322-2dcuaicbgcu3s9iing7ejn08kuah00nb.apps.googleusercontent.com';
+
+function decodeJwtPayload(token) {
+  const part = String(token || '').split('.')[1] || '';
+  const b64 = part.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((part.length + 3) % 4);
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function deriveGoogleVaultKey(sub, email) {
+  const raw = new TextEncoder().encode(`AVIGNA-GSI::${sub}::${(email || '').toLowerCase()}`);
+  const digest = await crypto.subtle.digest('SHA-256', raw);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+
+function syncAccountPill() {
+  const pill = document.getElementById('account-user-pill');
+  if (!pill) return;
+  const nameEl = document.getElementById('account-user-name');
+  const emailEl = document.getElementById('account-user-email');
+  const avatarEl = document.getElementById('account-user-avatar');
+  const email = state.settings.userEmail || '';
+  const name = state.settings.userName || '';
+  if (!email && state.settings.authProvider !== 'google') {
+    pill.style.display = 'none';
+    return;
+  }
+  pill.style.display = 'flex';
+  if (nameEl) nameEl.textContent = name || 'AVIGNA Account';
+  if (emailEl) emailEl.textContent = email || 'Local Encrypted Account';
+  if (avatarEl && state.settings.userAvatar) avatarEl.src = state.settings.userAvatar;
 }
 
 async function loadMessagesForConversation(convId) {
@@ -1250,6 +1285,7 @@ async function boot() {
     e.preventDefault();
     setupErr.classList.add('hidden');
     const name = document.getElementById('setup-name').value.trim() || 'Commander';
+    const email = document.getElementById('setup-email')?.value.trim() || '';
     const p1 = document.getElementById('setup-pass').value;
     const p2 = document.getElementById('setup-pass-confirm').value;
     if (p1 !== p2) {
@@ -1259,13 +1295,108 @@ async function boot() {
     }
     try {
       await vault.initialize(p1);
-      await vault.saveRecord('settings', 'settings_profile', { ...state.settings, userName: name });
+      await vault.saveRecord('settings', 'settings_profile', { ...state.settings, userName: name, userEmail: email, authProvider: 'local' });
       await enterWorkspace();
     } catch (err) {
       setupErr.textContent = err.message;
       setupErr.classList.remove('hidden');
     }
   });
+
+  // Google Identity Services ("Continue with Google") handler & renderer
+  async function handleGoogleCredential(response) {
+    try {
+      const payload = decodeJwtPayload(response?.credential);
+      const gName = payload.name || payload.given_name || payload.email || 'Google User';
+      const gEmail = payload.email || '';
+      const gPic = payload.picture || '';
+      const gPass = await deriveGoogleVaultKey(payload.sub || gEmail, gEmail);
+      const st = await vault.getStatus();
+
+      if (!st.initialized) {
+        await vault.initialize(gPass);
+        await vault.saveRecord('settings', 'settings_profile', {
+          ...state.settings,
+          userName: gName,
+          userEmail: gEmail,
+          userAvatar: gPic,
+          authProvider: 'google',
+        });
+        await enterWorkspace();
+        toast(`Signed in with Google as ${gName}!`);
+        return;
+      }
+
+      try {
+        await vault.unlock(gPass);
+        await vault.saveRecord('settings', 'settings_profile', {
+          ...state.settings,
+          userName: gName,
+          userEmail: gEmail,
+          userAvatar: gPic,
+          authProvider: 'google',
+        });
+        await enterWorkspace();
+        toast(`Welcome back, ${gName}!`);
+      } catch {
+        const errBox = document.getElementById('vault-unlock-error');
+        if (errBox) {
+          errBox.textContent = `Google verified (${gEmail}). This browser's existing vault uses a custom manual passphrase — please enter your passphrase below, or reset vault to bind Google login.`;
+          errBox.classList.remove('hidden');
+        }
+      }
+    } catch (err) {
+      toast(`Google Sign-In error: ${err.message}`);
+    }
+  }
+
+  function initGoogleSignIn() {
+    let attempts = 0;
+    const noteEl = document.getElementById('google-gsi-fallback-note');
+    const tryMount = () => {
+      attempts += 1;
+      if (window.google?.accounts?.id) {
+        try {
+          window.google.accounts.id.initialize({
+            client_id: GOOGLE_CLIENT_ID,
+            callback: handleGoogleCredential,
+            auto_select: false,
+          });
+          const setupTarget = document.getElementById('google-gsi-setup-btn');
+          const unlockTarget = document.getElementById('google-gsi-unlock-btn');
+          if (setupTarget) {
+            setupTarget.innerHTML = '';
+            window.google.accounts.id.renderButton(setupTarget, {
+              theme: 'filled_blue',
+              size: 'large',
+              shape: 'pill',
+              text: 'continue_with',
+              width: 280,
+            });
+          }
+          if (unlockTarget) {
+            unlockTarget.innerHTML = '';
+            window.google.accounts.id.renderButton(unlockTarget, {
+              theme: 'filled_blue',
+              size: 'large',
+              shape: 'pill',
+              text: 'continue_with',
+              width: 280,
+            });
+          }
+          if (noteEl) noteEl.style.display = 'none';
+          return;
+        } catch {}
+      }
+      if (attempts < 24) {
+        setTimeout(tryMount, 250);
+      } else if (noteEl) {
+        noteEl.textContent = 'Google Sign-In requires online access — use local account or Quick Launch below.';
+      }
+    };
+    tryMount();
+  }
+  initGoogleSignIn();
 
   document.getElementById('vault-quick-demo-btn')?.addEventListener('click', async () => {
     const randomPass = uid('avigna_session');
