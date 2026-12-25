@@ -1,7 +1,7 @@
 import { escapeHtml } from '../markdown.js';
 
 export function renderMemoryView(container, ctx) {
-  const { state, actions } = ctx;
+  const { state, actions, vault } = ctx;
   const enabled = state.settings.memoryEnabled !== false;
 
   container.innerHTML = `
@@ -18,6 +18,13 @@ export function renderMemoryView(container, ctx) {
           <button id="mem-toggle-btn" class="btn ${enabled ? 'btn-outline-cyan' : 'btn-primary'}">
             ${enabled ? 'Disable Memory Injection' : 'Enable Memory Injection'}
           </button>
+          <button type="button" id="mem-export-avigna-btn" class="btn btn-outline-cyan" title="Germany BSI / GDPR Zero-Cloud AES-256-GCM Encrypted Backup">
+            📦 Export Encrypted Backup (.avigna)
+          </button>
+          <label class="btn btn-ghost" style="cursor:pointer;" title="Restore .avigna or .json encrypted backup locally">
+            ♻️ Restore Backup
+            <input id="mem-import-avigna-input" type="file" accept=".avigna,.json" class="hidden" />
+          </label>
         </div>
       </div>
 
@@ -75,6 +82,38 @@ export function renderMemoryView(container, ctx) {
   container.querySelector('#mem-toggle-btn')?.addEventListener('click', async () => {
     await actions.updateSettings({ memoryEnabled: !enabled });
     actions.toast(enabled ? 'Personal AI Memory paused.' : 'Personal AI Memory enabled.');
+  });
+
+  container.querySelector('#mem-export-avigna-btn')?.addEventListener('click', async () => {
+    try {
+      const data = await vault.exportBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `avigna-memory-backup-${new Date().toISOString().slice(0, 10)}.avigna`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2500);
+      actions.toast('BSI/GDPR AES-256-GCM encrypted backup (.avigna) exported!');
+    } catch (err) {
+      actions.toast(`Export error: ${err.message}`);
+    }
+  });
+
+  container.querySelector('#mem-import-avigna-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const json = JSON.parse(await file.text());
+      await vault.importBackup(json);
+      actions.toast('Encrypted .avigna backup restored! Enter your passphrase to unlock.');
+      actions.lockVault();
+    } catch {
+      actions.toast('Restore failed: Invalid AVIGNA encrypted backup file.');
+    }
   });
 
   container.querySelector('#mem-add-form')?.addEventListener('submit', async (e) => {

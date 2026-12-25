@@ -225,7 +225,7 @@ def build_docs() -> None:
 
     # Minify HTML & CSS with cache-busting query string for production
     raw_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    raw_html = raw_html.replace("./css/styles.css", "./css/styles.css?v=34").replace("./js/app.js", "./js/app.js?v=34")
+    raw_html = raw_html.replace("./css/styles.css", "./css/styles.css?v=35").replace("./js/app.js", "./js/app.js?v=35")
     html_min = minify_html(raw_html)
     (DOCS_DIR / "index.html").write_text(html_min, encoding="utf-8")
 
@@ -251,9 +251,9 @@ def build_docs() -> None:
 
     # Production Service Worker referencing only bundled assets
     sw_prod = (
-        "const CACHE_NAME='avigna-prod-v34';"
-        "const SHELL_ASSETS=['./','./index.html','./privacy.html','./css/styles.css?v=34','./manifest.json',"
-        "'./assets/avigna-logo.jpg','./assets/icon-192.png','./assets/icon-512.png','./js/app.js?v=34','./js/vendor/ml-kem.js','./js/vendor/ml-dsa.js','./js/vendor/slh-dsa.js'];"
+        "const CACHE_NAME='avigna-prod-v35';"
+        "const SHELL_ASSETS=['./','./index.html','./privacy.html','./css/styles.css?v=35','./manifest.json',"
+        "'./assets/avigna-logo.jpg','./assets/icon-192.png','./assets/icon-512.png','./js/app.js?v=35','./js/vendor/ml-kem.js','./js/vendor/ml-dsa.js','./js/vendor/slh-dsa.js'];"
         "self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(SHELL_ASSETS)).catch(()=>{}));self.skipWaiting()});"
         "self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE_NAME).map(x=>caches.delete(x)))));self.clients.claim()});"
         "self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.pathname.includes('/api/')||e.request.method!=='GET')return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))});"

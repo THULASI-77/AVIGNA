@@ -3,10 +3,11 @@ import { escapeHtml, renderMarkdown } from '../markdown.js';
 const STUDY_TABS = [
   { id: 'explain', label: 'Concept Explainer' },
   { id: 'notes', label: 'Study Notes & Summary' },
+  { id: 'mindmap', label: 'Visual Mind-Map' },
   { id: 'python', label: 'Python Explainer & Debug' },
   { id: 'math', label: 'Step-by-Step Math' },
   { id: 'quiz', label: 'Practice Quiz' },
-  { id: 'flashcards', label: '3D Flashcards' },
+  { id: 'flashcards', label: '3D Flashcards (SM-2)' },
   { id: 'exam', label: 'Exam Prep Coach' },
 ];
 
@@ -74,6 +75,7 @@ export function renderStudyView(container, ctx) {
   const placeholderByTab = {
     explain: 'Enter any difficult concept (e.g., Quantum Entanglement, Neural Backpropagation, Recursion)...',
     notes: 'Paste lecture text, chapter notes, or a topic to generate structured study notes & summary...',
+    mindmap: 'Enter any topic or lecture notes to turn it into an interactive SVG Mind-Map & Flowchart...',
     python: 'Paste Python code to explain line-by-line or debug errors...',
     math: 'Enter a math problem or equation for step-by-step solving (e.g., Solve 3x^2 - 12x + 9 = 0)...',
     quiz: 'Enter a topic to generate an interactive multiple-choice practice quiz...',
@@ -106,6 +108,9 @@ export function renderStudyView(container, ctx) {
       <div class="card-header">
         <h3 class="card-title">AVIGNA Study Studio</h3>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="study-socratic-btn" class="btn btn-sm ${state.settings.socraticMode ? 'btn-primary' : 'btn-ghost'}" title="Guides step-by-step with hints before revealing final answers">
+            🧠 Socratic Mode: ${state.settings.socraticMode ? 'ON' : 'OFF'}
+          </button>
           <input id="study-ocr-input" type="file" accept="image/*" class="hidden" />
           <button type="button" id="study-ocr-btn" class="btn btn-sm btn-outline-cyan">📷 Upload Image / Scan Notes</button>
           <span class="field-label">Difficulty:</span>
@@ -148,7 +153,9 @@ export function renderStudyView(container, ctx) {
     }
 
     ${
-      activeTab === 'quiz' && quiz
+      activeTab === 'mindmap' && state.ui.studyMindMap
+        ? renderMindMapCard(state.ui.studyMindMap, false)
+        : activeTab === 'quiz' && quiz
         ? renderQuizCard(quiz, quizAnswers, quizSubmitted)
         : activeTab === 'flashcards'
         ? renderFlashcardsSection(state.flashcards)
@@ -197,6 +204,50 @@ export function renderStudyView(container, ctx) {
 
   container.querySelector('#study-level-select')?.addEventListener('change', (e) => {
     state.ui.studyLevel = e.target.value;
+  });
+
+  container.querySelector('#study-socratic-btn')?.addEventListener('click', () => {
+    actions.updateSettings({ socraticMode: !state.settings.socraticMode });
+    actions.toast(state.settings.socraticMode ? 'Socratic AI Tutor ON (hints before answers).' : 'Socratic AI Tutor OFF.');
+  });
+
+  container.querySelector('#mindmap-dl-svg-btn')?.addEventListener('click', () => {
+    const svgEl = container.querySelector('#study-mindmap-svg');
+    if (!svgEl) return;
+    const xml = new XMLSerializer().serializeToString(svgEl);
+    const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'avigna-mindmap.svg';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  container.querySelector('#mindmap-dl-png-btn')?.addEventListener('click', () => {
+    const svgEl = container.querySelector('#study-mindmap-svg');
+    if (!svgEl) return;
+    const xml = new XMLSerializer().serializeToString(svgEl);
+    const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 960;
+      c.height = 580;
+      c.getContext('2d').drawImage(img, 0, 0, 960, 580);
+      const a = document.createElement('a');
+      a.href = c.toDataURL('image/png');
+      a.download = 'avigna-mindmap.png';
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  });
+
+  container.querySelectorAll('.mm-node').forEach((node) => {
+    node.addEventListener('click', () => {
+      const label = node.dataset.label;
+      if (label) actions.toast(`Focus node: ${label}`);
+    });
   });
 
   container.querySelectorAll('.pill-tab').forEach((btn) => {
@@ -351,11 +402,18 @@ export function renderStudyView(container, ctx) {
     renderStudyView(container, ctx);
   });
 
-  // Flashcard flip & delete
+  // Flashcard flip, SM-2 ratings & delete
   container.querySelectorAll('.flashcard').forEach((card) => {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.del-card-btn')) return;
+      if (e.target.closest('.del-card-btn') || e.target.closest('.sm2-rate-btn')) return;
       card.classList.toggle('flipped');
+    });
+  });
+
+  container.querySelectorAll('.sm2-rate-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      actions.rateFlashcardSM2(btn.dataset.id, btn.dataset.rate);
     });
   });
 
@@ -424,33 +482,106 @@ function renderFlashcardsSection(flashcards) {
   return `
     <div class="card">
       <div class="card-header">
-        <h3 class="card-title">Encrypted 3D Flashcards (${flashcards.length})</h3>
-        <small style="color:var(--text-secondary);">Click any card to flip</small>
+        <h3 class="card-title">Kaizen SM-2 Spaced-Repetition Flashcards (${flashcards.length})</h3>
+        <small style="color:var(--text-secondary);">Click card to flip • Rate Hard/Good/Easy to auto-schedule</small>
       </div>
       ${
         flashcards.length === 0
-          ? `<p style="color:var(--text-secondary);font-size:0.88rem;margin:0;">Enter a topic above and click Generate to create encrypted flashcards.</p>`
+          ? `<p style="color:var(--text-secondary);font-size:0.88rem;margin:0;">Enter a topic above and click Generate to create SM-2 flashcards.</p>`
           : `
         <div class="flashcard-grid">
           ${flashcards
-            .map(
-              (c) => `
-            <div class="flashcard">
+            .map((c) => {
+              const interval = c.data.intervalDays || 1;
+              const nextStr = c.data.nextReviewAt ? new Date(c.data.nextReviewAt).toLocaleDateString() : 'Today';
+              return `
+            <div class="flashcard" style="height:205px;">
               <div class="flashcard-inner">
                 <div class="flashcard-face">
-                  <span class="badge badge-cyan" style="margin-bottom:8px;">QUESTION</span>
+                  <span class="badge badge-cyan" style="margin-bottom:6px;">QUESTION • In ${interval}d</span>
                   <div style="font-size:0.88rem;font-weight:600;">${escapeHtml(c.data.front)}</div>
+                  <small style="color:var(--text-muted);margin-top:6px;">Next review: ${escapeHtml(nextStr)}</small>
                   <button class="btn btn-sm btn-danger del-card-btn" data-id="${escapeHtml(c.id)}" style="position:absolute;top:8px;right:8px;padding:2px 7px;">✕</button>
                 </div>
-                <div class="flashcard-face flashcard-back">
-                  <span class="badge badge-purple" style="margin-bottom:8px;">ANSWER</span>
-                  <div style="font-size:0.86rem;">${escapeHtml(c.data.back)}</div>
+                <div class="flashcard-face flashcard-back" style="justify-content:space-between;padding:14px 12px;">
+                  <span class="badge badge-purple">ANSWER</span>
+                  <div style="font-size:0.84rem;overflow-y:auto;max-height:92px;">${escapeHtml(c.data.back)}</div>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;">
+                    <button type="button" class="btn btn-sm btn-danger sm2-rate-btn" data-id="${escapeHtml(c.id)}" data-rate="hard">Hard</button>
+                    <button type="button" class="btn btn-sm btn-outline-cyan sm2-rate-btn" data-id="${escapeHtml(c.id)}" data-rate="good">Good</button>
+                    <button type="button" class="btn btn-sm btn-primary sm2-rate-btn" data-id="${escapeHtml(c.id)}" data-rate="easy">Easy</button>
+                  </div>
                 </div>
               </div>
-            </div>`
-            )
+            </div>`;
+            })
             .join('')}
         </div>`
       }
+    </div>`;
+}
+
+function renderMindMapCard(mm, isPastel) {
+  const branches = (mm?.branches || []).slice(0, 4);
+  const bg = isPastel ? '#fdfcfb' : '#060a18';
+  const lineCol = isPastel ? '#8b5cf6' : '#38bdf8';
+  const rootFill = isPastel ? '#6d28d9' : '#0284c7';
+  const branchFill = isPastel ? '#eef2ff' : '#111c33';
+  const branchStroke = isPastel ? '#a5b4fc' : '#38bdf8';
+  const textCol = isPastel ? '#1e293b' : '#f1f5f9';
+  const subFill = isPastel ? '#ecfdf5' : '#0b1326';
+  const subStroke = isPastel ? '#6ee7b7' : '#8b5cf6';
+
+  const anchors = [
+    { bx: 215, by: 120, sx: 85, sy: 65, sy2: 175 },
+    { bx: 745, by: 120, sx: 875, sy: 65, sy2: 175 },
+    { bx: 215, by: 450, sx: 85, sy: 395, sy2: 505 },
+    { bx: 745, by: 450, sx: 875, sy: 395, sy2: 505 },
+  ];
+
+  const branchSvg = branches
+    .map((b, idx) => {
+      const a = anchors[idx % anchors.length];
+      const nodes = (b.nodes || []).slice(0, 2);
+      const subSvg = nodes
+        .map((n, nIdx) => {
+          const ny = nIdx === 0 ? a.sy : a.sy2;
+          return `
+            <path d="M ${a.bx} ${a.by} Q ${(a.bx + a.sx) / 2} ${ny}, ${a.sx} ${ny}" fill="none" stroke="${subStroke}" stroke-width="1.8" stroke-dasharray="4 3" />
+            <g class="mm-node" data-label="${escapeHtml(n)}" style="cursor:pointer;">
+              <rect x="${a.sx - 76}" y="${ny - 20}" width="152" height="40" rx="10" fill="${subFill}" stroke="${subStroke}" stroke-width="1.5" />
+              <text x="${a.sx}" y="${ny + 4}" text-anchor="middle" fill="${textCol}" font-size="11.5" font-weight="600" font-family="sans-serif">${escapeHtml(String(n).slice(0, 20))}</text>
+            </g>`;
+        })
+        .join('');
+      return `
+        <path d="M 480 290 C ${(480 + a.bx) / 2} 290, ${(480 + a.bx) / 2} ${a.by}, ${a.bx} ${a.by}" fill="none" stroke="${lineCol}" stroke-width="2.4" />
+        ${subSvg}
+        <g class="mm-node" data-label="${escapeHtml(b.title)}" style="cursor:pointer;">
+          <rect x="${a.bx - 88}" y="${a.by - 24}" width="176" height="48" rx="13" fill="${branchFill}" stroke="${branchStroke}" stroke-width="2" />
+          <text x="${a.bx}" y="${a.by + 5}" text-anchor="middle" fill="${textCol}" font-size="13" font-weight="700" font-family="sans-serif">${escapeHtml(String(b.title || '').slice(0, 22))}</text>
+        </g>`;
+    })
+    .join('');
+
+  return `
+    <div class="card">
+      <div class="card-header" style="flex-wrap:wrap;">
+        <h3 class="card-title">Interactive AI Visual Mind-Map: ${escapeHtml(mm.root || '')}</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="mindmap-dl-svg-btn" class="btn btn-sm btn-ghost">⬇ Download SVG</button>
+          <button type="button" id="mindmap-dl-png-btn" class="btn btn-sm btn-primary">⬇ Download PNG</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;border-radius:14px;border:1px solid var(--border-subtle);background:${bg};">
+        <svg id="study-mindmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 580" style="width:100%;min-width:640px;height:auto;display:block;">
+          <rect width="960" height="580" fill="${bg}" />
+          ${branchSvg}
+          <g class="mm-node" data-label="${escapeHtml(mm.root)}" style="cursor:pointer;">
+            <rect x="372" y="254" width="216" height="72" rx="18" fill="${rootFill}" />
+            <text x="480" y="295" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="800" font-family="sans-serif">${escapeHtml(String(mm.root || '').slice(0, 24))}</text>
+          </g>
+        </svg>
+      </div>
     </div>`;
 }

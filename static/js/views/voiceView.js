@@ -68,6 +68,10 @@ export function renderVoiceView(container, ctx) {
               <option value="en-IN" ${voice.lang === 'en-IN' ? 'selected' : ''}>English (India)</option>
               <option value="te-IN" ${voice.lang === 'te-IN' ? 'selected' : ''}>Telugu (తెలుగు)</option>
               <option value="hi-IN" ${voice.lang === 'hi-IN' ? 'selected' : ''}>Hindi (हिन्दी)</option>
+              <option value="de-DE" ${voice.lang === 'de-DE' ? 'selected' : ''}>German (Deutsch)</option>
+              <option value="ja-JP" ${voice.lang === 'ja-JP' ? 'selected' : ''}>Japanese (日本語)</option>
+              <option value="ar-SA" ${voice.lang === 'ar-SA' ? 'selected' : ''}>Arabic (العربية)</option>
+              <option value="fr-FR" ${voice.lang === 'fr-FR' ? 'selected' : ''}>French (Français)</option>
             </select>
           </div>
           <div>
@@ -120,6 +124,76 @@ export function renderVoiceView(container, ctx) {
           <input id="voice-manual-input" type="text" class="glass-input" placeholder="Or type a command for AVIGNA to speak..." required />
           <button type="submit" class="btn btn-primary">Send & Speak</button>
         </form>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:16px;">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🎓 Live Lecture-to-Notes + 5 MCQs</h3>
+          <span class="badge badge-cyan">Dubai &amp; AU Suite</span>
+        </div>
+        <p style="font-size:0.84rem;color:var(--text-secondary);margin:0 0 10px;">
+          Convert spoken lectures or pasted class transcripts into crisp bullet notes and 5 practice MCQs automatically.
+        </p>
+        <form id="lecture-notes-form" style="display:flex;flex-direction:column;gap:8px;">
+          <textarea id="lecture-input" class="glass-textarea" rows="3" placeholder="Speak in Voice AI above or paste a lecture segment here...">${escapeHtml(logs.filter((l) => l.role === 'user').map((l) => l.content).slice(-3).join('\n'))}</textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="submit" class="btn btn-sm btn-primary" ${state.ui.lectureLoading ? 'disabled' : ''}>
+              ${state.ui.lectureLoading ? 'Generating Notes...' : 'Convert to Bullet Notes + 5 MCQs'}
+            </button>
+            ${
+              state.ui.lectureNotes
+                ? `<button type="button" id="lecture-save-study-btn" class="btn btn-sm btn-outline-cyan">Save to Study Notes</button>
+                   <button type="button" id="lecture-pdf-btn" class="btn btn-sm btn-ghost">📄 PDF</button>`
+                : ''
+            }
+          </div>
+        </form>
+        ${
+          state.ui.lectureNotes
+            ? `<div style="margin-top:12px;max-height:240px;overflow-y:auto;padding:10px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border-subtle);">${renderMarkdown(state.ui.lectureNotes)}</div>`
+            : ''
+        }
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">🌍 Global Language Tutor</h3>
+          <span class="badge badge-purple">7 Languages • Speed ${Number(voice.rate || 1.0).toFixed(1)}x</span>
+        </div>
+        <p style="font-size:0.84rem;color:var(--text-secondary);margin:0 0 10px;">
+          Learn and hear pronunciation across English, Telugu, Hindi, German, Japanese, Arabic &amp; French.
+        </p>
+        <form id="tutor-form" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select id="tutor-lang-select" class="glass-select" style="flex:1;min-width:140px;">
+              <option value="en-US" ${state.ui.tutorLang === 'en-US' ? 'selected' : ''}>English (US)</option>
+              <option value="te-IN" ${state.ui.tutorLang === 'te-IN' ? 'selected' : ''}>Telugu (తెలుగు)</option>
+              <option value="hi-IN" ${state.ui.tutorLang === 'hi-IN' ? 'selected' : ''}>Hindi (हिन्दी)</option>
+              <option value="de-DE" ${!state.ui.tutorLang || state.ui.tutorLang === 'de-DE' ? 'selected' : ''}>German (Deutsch)</option>
+              <option value="ja-JP" ${state.ui.tutorLang === 'ja-JP' ? 'selected' : ''}>Japanese (日本語)</option>
+              <option value="ar-SA" ${state.ui.tutorLang === 'ar-SA' ? 'selected' : ''}>Arabic (العربية)</option>
+              <option value="fr-FR" ${state.ui.tutorLang === 'fr-FR' ? 'selected' : ''}>French (Français)</option>
+            </select>
+            <input id="tutor-phrase-input" type="text" class="glass-input" placeholder="e.g., How to introduce myself in a tech interview" style="flex:2;min-width:170px;" required />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="submit" class="btn btn-sm btn-primary" ${state.ui.tutorLoading ? 'disabled' : ''}>
+              ${state.ui.tutorLoading ? 'Teaching...' : '🗣️ Speak & Teach'}
+            </button>
+            ${
+              state.ui.tutorOutput
+                ? `<button type="button" id="tutor-replay-btn" class="btn btn-sm btn-outline-cyan">🔊 Replay Audio</button>`
+                : ''
+            }
+          </div>
+        </form>
+        ${
+          state.ui.tutorOutput
+            ? `<div style="margin-top:12px;max-height:240px;overflow-y:auto;padding:10px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border-subtle);">${renderMarkdown(state.ui.tutorOutput)}</div>`
+            : ''
+        }
       </div>
     </div>
   `;
@@ -198,6 +272,39 @@ export function renderVoiceView(container, ctx) {
     if (!txt) return;
     input.value = '';
     await actions.handleVoicePrompt(txt);
+  });
+
+  container.querySelector('#lecture-notes-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const txt = container.querySelector('#lecture-input')?.value || '';
+    await actions.runLectureToNotes(txt);
+  });
+
+  container.querySelector('#lecture-save-study-btn')?.addEventListener('click', async () => {
+    if (state.ui.lectureNotes) {
+      await actions.saveStudyNote('Live Lecture Notes + MCQs', 'intermediate', state.ui.lectureNotes);
+    }
+  });
+
+  container.querySelector('#lecture-pdf-btn')?.addEventListener('click', () => {
+    if (state.ui.lectureNotes) actions.downloadPdf('AVIGNA Lecture Notes & MCQs', state.ui.lectureNotes);
+  });
+
+  container.querySelector('#tutor-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const targetLang = container.querySelector('#tutor-lang-select')?.value || 'de-DE';
+    const phrase = container.querySelector('#tutor-phrase-input')?.value || '';
+    await actions.runLanguageTutor({ targetLang, phrase });
+  });
+
+  container.querySelector('#tutor-replay-btn')?.addEventListener('click', () => {
+    const match = (state.ui.tutorOutput || '').match(/Native[^:]*:\*?\*?\s*([^\n]+)/i);
+    const toSpeak = (match ? match[1] : state.ui.tutorOutput || '').replace(/[*_`]/g, '').trim();
+    if (!toSpeak) return;
+    const prev = voice.lang;
+    voice.lang = state.ui.tutorLang || 'de-DE';
+    voice.speak(toSpeak);
+    voice.lang = prev;
   });
 }
 

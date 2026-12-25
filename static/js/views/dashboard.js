@@ -37,6 +37,7 @@ export function renderDashboard(container, ctx) {
           <strong>Intelligence Beyond Imagination</strong> — All chats, memories, tasks, study decks &amp; keys are protected with <strong>Quantum-Safe Kyber-768 + AES-256-GCM encryption</strong>.
         </p>
         <div class="dash-starter-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" id="dash-research-chip" class="btn btn-sm btn-primary" title="UK Academic Summary, Exam Rubric Tips & Verified Citations">🇬🇧 Research &amp; Citations</button>
           <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Summarize my day and organize my top priorities.">✨ Summarize my day</button>
           <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Help me debug Python code step by step and explain common pitfalls.">🐍 Debug Python code</button>
           <button type="button" class="btn btn-sm btn-outline-cyan dash-chip-btn" data-prompt="Quiz me on Artificial Intelligence with 5 intermediate multiple-choice questions.">🧠 Quiz me on AI</button>
@@ -242,6 +243,15 @@ export function renderDashboard(container, ctx) {
       </div>
     </section>
   `;
+
+  container.querySelector('#dash-research-chip')?.addEventListener('click', async () => {
+    const inp = container.querySelector('#dash-quick-input');
+    const typed = (inp?.value || '').trim();
+    const topic = typed || prompt('Enter a research topic for UK Academic Citations Mode:', 'Post-Quantum Cryptography in Modern Browsers');
+    if (!topic || !topic.trim()) return;
+    state.ui.researchMode = true;
+    await actions.quickAskFromDashboard(topic.trim());
+  });
 
   container.querySelectorAll('.dash-chip-btn').forEach((chip) => {
     chip.addEventListener('click', async () => {

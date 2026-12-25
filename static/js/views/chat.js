@@ -68,6 +68,12 @@ export function renderChat(container, ctx) {
                   ? `<button type="button" id="chat-enable-webllm-btn" class="badge badge-cyan" style="border:none;cursor:pointer;" title="Switch to built-in offline WebGPU AI (downloads once to browser GPU)">⚡ Use WebGPU Offline AI</button>`
                   : ''
             }
+            <button type="button" id="chat-socratic-btn" class="badge ${state.settings.socraticMode ? 'badge-emerald' : 'badge-purple'}" style="border:none;cursor:pointer;" title="Silicon Valley Socratic AI Tutor (hints step-by-step before final answers)">
+              🧠 Socratic: ${state.settings.socraticMode ? 'ON' : 'OFF'}
+            </button>
+            <button type="button" id="chat-research-toggle-btn" class="badge ${state.ui.researchMode ? 'badge-emerald' : 'badge-cyan'}" style="border:none;cursor:pointer;" title="UK Academic Summary, Exam Rubric Tips & Verifiable Citations">
+              ${state.ui.researchMode ? '🇬🇧 Research Mode: ON' : '🇬🇧 Research & Citations'}
+            </button>
             <button type="button" id="chat-web-search-btn" class="badge ${state.settings.webSearchEnabled !== false ? 'badge-emerald' : 'badge-amber'}" style="border:none;cursor:pointer;" title="Toggle real-time Google Search grounding">
               ${state.settings.webSearchEnabled !== false ? '🌐 Live Web Search: ON' : '🌐 Live Web Search: OFF'}
             </button>
@@ -191,16 +197,30 @@ export function renderChat(container, ctx) {
 
         ${
           pendingAtts.length > 0
-            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 2px 0;">
-                ${pendingAtts
-                  .map(
-                    (a, idx) => `
-                  <span class="badge badge-purple" style="gap:6px;padding:5px 10px;">
-                    📎 ${escapeHtml(a.name)}
-                    <button type="button" class="remove-att-btn" data-att-idx="${idx}" style="border:none;background:none;color:inherit;cursor:pointer;font-weight:700;padding:0 2px;">✕</button>
-                  </span>`
-                  )
-                  .join('')}
+            ? `<div style="display:flex;flex-direction:column;gap:8px;padding:8px 2px 0;">
+                <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                  ${pendingAtts
+                    .map(
+                      (a, idx) => `
+                    <span class="badge badge-purple" style="gap:6px;padding:5px 10px;">
+                      📎 ${escapeHtml(a.name)}
+                      <button type="button" class="remove-att-btn" data-att-idx="${idx}" style="border:none;background:none;color:inherit;cursor:pointer;font-weight:700;padding:0 2px;">✕</button>
+                    </span>`
+                    )
+                    .join('')}
+                </div>
+                ${
+                  pendingAtts.some((a) => a.mimeType === 'application/pdf')
+                    ? `<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:#0b1120;color:#e2e8f0;padding:8px 12px;border-radius:12px;border:1px solid rgba(56,189,248,0.32);">
+                        <span style="font-size:0.8rem;font-weight:600;">📄 Dark PDF Studio: Ask anything about this file</span>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                          <button type="button" id="chat-pdf-preview-btn" class="btn btn-sm btn-ghost" style="color:#7dd3fc;">👁️ View Dark PDF</button>
+                          <button type="button" id="chat-pdf-sum-btn" class="btn btn-sm btn-primary">✨ Summarize PDF</button>
+                          <button type="button" id="chat-pdf-quiz-btn" class="btn btn-sm btn-outline-cyan">🧠 Create Quiz from PDF</button>
+                        </div>
+                      </div>`
+                    : ''
+                }
               </div>`
             : ''
         }
@@ -371,6 +391,34 @@ export function renderChat(container, ctx) {
 
   container.querySelector('#chat-mic-btn')?.addEventListener('click', () => {
     actions.dictateIntoChat();
+  });
+
+  container.querySelector('#chat-socratic-btn')?.addEventListener('click', () => {
+    actions.updateSettings({ socraticMode: !state.settings.socraticMode });
+    actions.toast(state.settings.socraticMode ? 'Socratic AI Tutor ON (guides with hints first).' : 'Socratic AI Tutor OFF.');
+  });
+
+  container.querySelector('#chat-research-toggle-btn')?.addEventListener('click', () => {
+    state.ui.researchMode = !state.ui.researchMode;
+    renderChat(container, ctx);
+  });
+
+  container.querySelector('#chat-pdf-preview-btn')?.addEventListener('click', () => {
+    actions.openPdfPreviewModal();
+  });
+
+  container.querySelector('#chat-pdf-sum-btn')?.addEventListener('click', async () => {
+    const pdf = (state.ui.pendingAttachments || []).find((a) => a.mimeType === 'application/pdf');
+    if (pdf && !state.ui.chatLoading) {
+      await actions.sendChatMessage(`Summarize "${pdf.name}" cleanly with Key Takeaways, Section Breakdown, and Important Definitions.`);
+    }
+  });
+
+  container.querySelector('#chat-pdf-quiz-btn')?.addEventListener('click', async () => {
+    const pdf = (state.ui.pendingAttachments || []).find((a) => a.mimeType === 'application/pdf');
+    if (pdf && !state.ui.chatLoading) {
+      await actions.sendChatMessage(`Create an interactive 5-question multiple-choice quiz with answers and explanations based on "${pdf.name}".`);
+    }
   });
 
   container.querySelector('#chat-web-search-btn')?.addEventListener('click', () => {

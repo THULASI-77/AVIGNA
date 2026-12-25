@@ -36,6 +36,7 @@ const state = {
     model: 'free-cloud',
     memoryEnabled: true,
     webSearchEnabled: true,
+    socraticMode: false,
     autoLockMinutes: 15,
   },
   conversations: [],
@@ -64,7 +65,14 @@ const state = {
     studyPrompt: '',
     studyOutput: '',
     studyLoading: false,
+    studyMindMap: null,
     studyQuiz: null,
+    tutorLoading: false,
+    tutorOutput: '',
+    tutorLang: 'de-DE',
+    lectureLoading: false,
+    lectureNotes: '',
+    researchMode: false,
     studyQuizAnswers: {},
     studyQuizSubmitted: false,
     codingLang: 'Python',
@@ -455,10 +463,43 @@ const actions = {
       name,
       mimeType,
       base64,
+      pdfDataUrl: mimeType === 'application/pdf' ? dataUrl : '',
       previewUrl: mimeType.startsWith('image/') && dataUrl.length < 300000 ? dataUrl : '',
     });
     toast(`Attached ${name}`);
     if (state.currentView === 'chat') renderCurrentView();
+  },
+
+  openPdfPreviewModal(idx = 0) {
+    const pdfAtt = (state.ui.pendingAttachments || []).find((a, i) => i === idx && a.mimeType === 'application/pdf')
+      || (state.ui.pendingAttachments || []).find((a) => a.mimeType === 'application/pdf');
+    if (!pdfAtt || !pdfAtt.pdfDataUrl) {
+      toast('Attach a PDF file first to open the Dark PDF Studio Viewer.');
+      return;
+    }
+    const modal = document.getElementById('modal-backdrop');
+    document.getElementById('modal-title').textContent = `📄 Dark PDF Studio — ${pdfAtt.name}`;
+    document.getElementById('modal-body').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;background:#0b1120;padding:10px 12px;border-radius:10px;border:1px solid rgba(56,189,248,0.28);">
+        <span style="font-size:0.84rem;color:#e2e8f0;font-weight:600;">Ask anything about this file in Chat, or run a 1-click study action:</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="modal-pdf-sum-btn" class="btn btn-sm btn-primary">✨ Summarize PDF</button>
+          <button type="button" id="modal-pdf-quiz-btn" class="btn btn-sm btn-outline-cyan">🧠 Create Quiz from PDF</button>
+        </div>
+      </div>
+      <div style="background:#050814;border:1px solid rgba(56,189,248,0.25);border-radius:12px;overflow:hidden;height:62vh;">
+        <iframe src="${pdfAtt.pdfDataUrl}#toolbar=1" title="Dark PDF Viewer" style="width:100%;height:100%;border:none;background:#0b1120;color-scheme:dark;"></iframe>
+      </div>
+    `;
+    modal.classList.remove('hidden');
+    document.getElementById('modal-pdf-sum-btn')?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      actions.sendChatMessage(`Summarize "${pdfAtt.name}" cleanly with Key Takeaways, Section Breakdown, and Important Definitions.`);
+    });
+    document.getElementById('modal-pdf-quiz-btn')?.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      actions.sendChatMessage(`Create an interactive 5-question multiple-choice quiz with answers and explanations based on "${pdfAtt.name}".`);
+    });
   },
 
   removeChatAttachment(idx) {
@@ -569,6 +610,17 @@ const actions = {
           }
           return m.data;
         });
+        const modeParts = [];
+        if (wantsPdf) {
+          modeParts.push('The user requested a downloadable PDF document. Structure your entire response cleanly with Markdown headings (# Title, ## Section), clear paragraphs, and bullet points ready for PDF export.');
+        }
+        if (options.researchMode || state.ui.researchMode) {
+          modeParts.push('UK ACADEMIC RESEARCH & CITATIONS MODE ACTIVE: Structure your answer strictly with sections: 1. ## Key Summary, 2. ## Academic Breakdown, 3. ## Exam Rubric & Grading Tips, and 4. ## Verifiable References & Further Reading (include real Wikipedia, arXiv, or official documentation links without fabricating DOIs).');
+          state.ui.researchMode = false;
+        }
+        if (state.settings.socraticMode) {
+          modeParts.push('SILICON VALLEY SOCRATIC TUTOR MODE ACTIVE: Guide the student step-by-step using 1-2 short leading questions and intuitive hints BEFORE revealing the final complete answer, unless they explicitly say "reveal answer".');
+        }
         const reply = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
@@ -584,9 +636,7 @@ const actions = {
             const el = document.getElementById('chat-loading-text');
             if (el) el.textContent = txt;
           },
-          modePrompt: wantsPdf
-            ? 'The user requested a downloadable PDF document. Structure your entire response cleanly with Markdown headings (# Title, ## Section), clear paragraphs, and bullet points ready for PDF export.'
-            : '',
+          modePrompt: modeParts.join(' '),
         });
 
         const pdfTitle = wantsPdf ? (cleanText.slice(0, 64) || 'AVIGNA Document') : '';
@@ -848,12 +898,50 @@ const actions = {
     state.ui.studyLoading = true;
     state.ui.studyOutput = '';
     state.ui.studyQuiz = null;
+    state.ui.studyMindMap = null;
     state.ui.studyQuizSubmitted = false;
     state.ui.studyQuizAnswers = {};
     renderCurrentView();
 
     try {
-      if (tab === 'quiz') {
+      if (tab === 'mindmap') {
+        const res = await generateAIResponse({
+          apiKey: state.settings.apiKey,
+          openaiApiKey: state.settings.openaiApiKey,
+          proxyUrl: state.settings.proxyUrl,
+          model: state.settings.model,
+          messages: [
+            {
+              role: 'user',
+              content: `Create a visual mind-map / concept flowchart for "${prompt}" at ${level} level. Return ONLY valid JSON with shape: {"root":"Core Topic","branches":[{"title":"Subtopic 1","nodes":["Point A","Point B"]},{"title":"Subtopic 2","nodes":["Point C","Point D"]},{"title":"Subtopic 3","nodes":["Point E","Point F"]},{"title":"Subtopic 4","nodes":["Point G","Point H"]}]}`,
+            },
+          ],
+          userName: state.settings.userName,
+          taskType: 'study-mindmap',
+          meta: { topic: prompt, level },
+        });
+        try {
+          const cleaned = res.text.replace(/```json|```/g, '').trim();
+          const parsed = JSON.parse(cleaned);
+          if (parsed?.root && Array.isArray(parsed.branches)) {
+            state.ui.studyMindMap = parsed;
+          } else {
+            throw new Error('Invalid mindmap shape');
+          }
+        } catch {
+          const rawLines = res.text.split('\n').map((l) => l.replace(/^[-*#\d.\s]+/, '').trim()).filter((l) => l.length > 2).slice(0, 8);
+          state.ui.studyMindMap = {
+            root: prompt.slice(0, 36),
+            branches: [
+              { title: 'Core Concept', nodes: rawLines.slice(0, 2).length ? rawLines.slice(0, 2) : ['Definition', 'Intuition'] },
+              { title: 'Key Mechanics', nodes: rawLines.slice(2, 4).length ? rawLines.slice(2, 4) : ['Process Flow', 'Components'] },
+              { title: 'Applications', nodes: rawLines.slice(4, 6).length ? rawLines.slice(4, 6) : ['Real-World Use', 'Examples'] },
+              { title: 'Exam Focus', nodes: rawLines.slice(6, 8).length ? rawLines.slice(6, 8) : ['Common Traps', 'Summary'] },
+            ],
+          };
+        }
+        toast('Interactive Visual Mind-Map generated!');
+      } else if (tab === 'quiz') {
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
@@ -889,13 +977,15 @@ const actions = {
         });
         const jsonStr = res.text.replace(/```json|```/g, '').trim();
         const cards = JSON.parse(jsonStr);
+        const tomorrow = new Date(Date.now() + 86400000).toISOString();
         for (const c of cards) {
           const id = uid('card');
           const now = new Date().toISOString();
-          await vault.saveRecord('flashcards', id, c, null, now);
-          state.flashcards.unshift({ id, data: c, createdAt: now, updatedAt: now });
+          const cardData = { ...c, reps: 0, intervalDays: 1, easeFactor: 2.5, nextReviewAt: tomorrow };
+          await vault.saveRecord('flashcards', id, cardData, null, now);
+          state.flashcards.unshift({ id, data: cardData, createdAt: now, updatedAt: now });
         }
-        toast(`Saved ${cards.length} encrypted flashcards!`);
+        toast(`Saved ${cards.length} SM-2 spaced-repetition flashcards!`);
       } else {
         const modeMap = {
           explain: 'Explain this concept clearly using analogies and structured sections.',
@@ -904,6 +994,9 @@ const actions = {
           math: 'Solve this mathematics problem step-by-step with clear verification.',
           exam: 'Create an exam preparation guide with key formulas/points and 3 practice questions.',
         };
+        const socraticInstr = state.settings.socraticMode
+          ? ' SOCRATIC MODE ACTIVE: Guide step-by-step with hints and reflective questions before giving away the final solution.'
+          : '';
         const res = await generateAIResponse({
           apiKey: state.settings.apiKey,
           openaiApiKey: state.settings.openaiApiKey,
@@ -911,7 +1004,7 @@ const actions = {
           model: state.settings.model,
           messages: [{ role: 'user', content: prompt }],
           userName: state.settings.userName,
-          modePrompt: `Study Mode: ${level.toUpperCase()}. ${modeMap[tab] || ''}`,
+          modePrompt: `Study Mode: ${level.toUpperCase()}. ${modeMap[tab] || ''}${socraticInstr}`,
           taskType: 'study',
           meta: { studyMode: tab, level },
         });
@@ -921,6 +1014,138 @@ const actions = {
       toast(`Study Studio error: ${err.message}`);
     } finally {
       state.ui.studyLoading = false;
+      renderCurrentView();
+    }
+  },
+
+  async rateFlashcardSM2(cardId, rating) {
+    const card = state.flashcards.find((c) => c.id === cardId);
+    if (!card) return;
+    const qualityMap = { hard: 2, good: 4, easy: 5 };
+    const q = qualityMap[rating] ?? 4;
+    let reps = Number(card.data.reps || 0);
+    let interval = Number(card.data.intervalDays || 1);
+    let ef = Number(card.data.easeFactor || 2.5);
+
+    if (q < 3) {
+      reps = 0;
+      interval = 1;
+    } else {
+      reps += 1;
+      if (reps === 1) interval = 1;
+      else if (reps === 2) interval = 6;
+      else interval = Math.max(1, Math.round(interval * ef));
+      if (rating === 'easy') interval = Math.max(interval + 1, Math.round(interval * 1.3));
+    }
+    ef = Math.max(1.3, ef + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02)));
+    const nextReviewDate = new Date(Date.now() + interval * 86400000);
+    const nextReviewIso = nextReviewDate.toISOString();
+
+    card.data = { ...card.data, reps, intervalDays: interval, easeFactor: Number(ef.toFixed(2)), lastRating: rating, nextReviewAt: nextReviewIso };
+    card.updatedAt = new Date().toISOString();
+    await vault.saveRecord('flashcards', card.id, card.data, null, card.createdAt);
+
+    // Auto-schedule next SM-2 revision in Upcoming Reminders
+    const remTitle = `📚 SM-2 Review (${rating.toUpperCase()}): ${String(card.data.front || '').slice(0, 46)}`;
+    const existing = state.reminders.find((r) => !r.data.dismissed && r.data.sm2CardId === card.id);
+    if (existing) {
+      existing.data.title = remTitle;
+      existing.data.dueAt = nextReviewIso;
+      existing.updatedAt = new Date().toISOString();
+      await vault.saveRecord('reminders', existing.id, existing.data, null, existing.createdAt);
+    } else {
+      const remId = uid('rem');
+      const nowIso = new Date().toISOString();
+      const remData = { title: remTitle, dueAt: nextReviewIso, dismissed: false, sm2CardId: card.id };
+      await vault.saveRecord('reminders', remId, remData, null, nowIso);
+      state.reminders.unshift({ id: remId, data: remData, createdAt: nowIso, updatedAt: nowIso });
+    }
+    toast(`Kaizen SM-2: Scheduled next review in ${interval} day(s) under Upcoming Reminders!`);
+    renderCurrentView();
+  },
+
+  async runLectureToNotes(rawTranscript) {
+    const clean = String(rawTranscript || '').trim();
+    if (!clean) {
+      toast('Speak or paste a lecture snippet first!');
+      return;
+    }
+    state.ui.lectureLoading = true;
+    renderCurrentView();
+    try {
+      const res = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        openaiApiKey: state.settings.openaiApiKey,
+        proxyUrl: state.settings.proxyUrl,
+        model: state.settings.model,
+        messages: [
+          {
+            role: 'user',
+            content: `Convert this lecture transcript into:\n1. ## Clean Bullet Lecture Notes\n2. ## 5 Practice MCQs (with A/B/C/D options and an Answer Key at the bottom)\n\nLecture content:\n${clean}`,
+          },
+        ],
+        userName: state.settings.userName,
+        taskType: 'study',
+      });
+      state.ui.lectureNotes = res.text;
+      state.ui.voiceLogs.push({ role: 'user', content: `🎓 [Lecture-to-Notes]: ${clean.slice(0, 120)}` });
+      state.ui.voiceLogs.push({ role: 'assistant', content: res.text });
+      toast('Lecture Notes + 5 MCQs generated!');
+    } catch (err) {
+      toast(`Lecture error: ${err.message}`);
+    } finally {
+      state.ui.lectureLoading = false;
+      renderCurrentView();
+    }
+  },
+
+  async runLanguageTutor({ targetLang, phrase }) {
+    const clean = String(phrase || '').trim();
+    if (!clean) {
+      toast('Enter a phrase or topic to practice!');
+      return;
+    }
+    const langNames = {
+      'en-US': 'English',
+      'te-IN': 'Telugu',
+      'hi-IN': 'Hindi',
+      'de-DE': 'German',
+      'ja-JP': 'Japanese',
+      'ar-SA': 'Arabic',
+      'fr-FR': 'French',
+    };
+    const langLabel = langNames[targetLang] || targetLang;
+    state.ui.tutorLang = targetLang;
+    state.ui.tutorLoading = true;
+    renderCurrentView();
+
+    try {
+      const res = await generateAIResponse({
+        apiKey: state.settings.apiKey,
+        openaiApiKey: state.settings.openaiApiKey,
+        proxyUrl: state.settings.proxyUrl,
+        model: state.settings.model,
+        messages: [
+          {
+            role: 'user',
+            content: `You are AVIGNA Global Language Tutor (${langLabel}). Teach the user how to say or discuss: "${clean}". Format cleanly:\n- **Native ${langLabel} Phrase:** <phrase>\n- **Pronunciation Guide:** <phonetics>\n- **English Meaning & Usage Tip:** <explanation>\n- **Mini Dialogue Practice:** <2-line dialogue>`,
+          },
+        ],
+        userName: state.settings.userName,
+        taskType: 'chat',
+      });
+      state.ui.tutorOutput = res.text;
+      // Extract native phrase line for immediate TTS pronunciation in target language
+      const lineMatch = res.text.match(/Native[^:]*:\*?\*?\s*([^\n]+)/i);
+      const toSpeak = (lineMatch ? lineMatch[1] : clean).replace(/[*_`]/g, '').trim();
+      const prevLang = voice.lang;
+      voice.lang = targetLang;
+      voice.speak(toSpeak);
+      voice.lang = prevLang;
+    } catch (err) {
+      toast(`Language Tutor error: ${err.message}`);
+    } finally {
+      state.ui.tutorLoading = false;
       renderCurrentView();
     }
   },
