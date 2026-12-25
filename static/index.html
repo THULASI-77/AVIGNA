@@ -69,6 +69,9 @@
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body>
+  <div id="inAppBanner" class="hidden" style="position:relative;z-index:200;background:#fff3cd;color:#664d03;padding:10px 16px;text-align:center;font-size:0.84rem;font-weight:600;">
+    ⚠️ For full-screen speed, Voice AI &amp; HD downloads, tap <b>⋮ (3 dots)</b> and select <b>"Open in Chrome / Browser"</b>.
+  </div>
   <!-- Ambient Background -->
   <div class="ambient-bg" aria-hidden="true">
     <div class="ambient-orb orb-cyan"></div>
@@ -272,6 +275,7 @@
           </div>
         </div>
         <div class="topbar-right">
+          <button id="install-pwa-btn" class="btn btn-sm btn-outline-cyan hidden" title="Install AVIGNA App">📲 Install</button>
           <button id="encryption-shield-btn" class="shield-badge" title="Inspect Quantum-Safe ML-KEM-768 + AES-256-GCM Encryption">
             <span>🛡️ Quantum Kyber (ML-KEM-768)</span>
           </button>

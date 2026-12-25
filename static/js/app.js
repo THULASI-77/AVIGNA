@@ -1196,6 +1196,26 @@ async function boot() {
   document.getElementById('topbar-voice-btn')?.addEventListener('click', () => actions.navigate('voice'));
   document.getElementById('encryption-shield-btn')?.addEventListener('click', () => actions.openEncryptionInspector());
 
+  // In-app browser detection (WhatsApp / Instagram / etc.) + 1-tap PWA install
+  const uaStr = navigator.userAgent || navigator.vendor || '';
+  if (/FBAN|FBAV|Instagram|WhatsApp|Line|Snapchat|Twitter/i.test(uaStr)) {
+    document.getElementById('inAppBanner')?.classList.remove('hidden');
+  }
+  let deferredInstallPrompt = null;
+  const installBtn = document.getElementById('install-pwa-btn');
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    installBtn?.classList.remove('hidden');
+  });
+  installBtn?.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice.catch(() => {});
+    deferredInstallPrompt = null;
+    installBtn.classList.add('hidden');
+  });
+
   document.getElementById('modal-close-btn')?.addEventListener('click', () => {
     document.getElementById('modal-backdrop').classList.add('hidden');
   });

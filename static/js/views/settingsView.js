@@ -174,9 +174,9 @@ export function renderSettingsView(container, ctx) {
         <span class="badge badge-purple">NIST + BSI + CRYPTREC Standard</span>
       </div>
       <p style="font-size:0.86rem;color:var(--text-secondary);margin-top:0;">
-        USA, జర్మనీ, జపాన్ స్టాండర్డ్స్: <b>ML-DSA-65 (Dilithium)</b> + <b>SLH-DSA (SPHINCS+)</b> డ్యూయల్ క్వాంటం సిగ్నేచర్ &amp; AI వెక్టర్ లాక్.
+        USA, Germany &amp; Japan Standards: <b>ML-DSA-65 (Dilithium)</b> + <b>SLH-DSA (SPHINCS+)</b> Dual-Quantum Signature &amp; Local AI Vector Lock.
       </p>
-      <textarea id="ultra-note-input" class="glass-textarea" rows="3" placeholder="మీ ముఖ్యమైన నోట్స్, AI ప్రాంప్ట్ లేదా Vault డేటా ఇక్కడ రాయండి..."></textarea>
+      <textarea id="ultra-note-input" class="glass-textarea" rows="3" placeholder="Enter study notes, innovative ideas, or vault data to sign &amp; protect..."></textarea>
       <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:10px;">
         <button type="button" id="ultra-export-btn" class="btn btn-primary">🛡️ Dual-Quantum Sign &amp; Download Vault (.json)</button>
         <button type="button" id="ultra-semantic-btn" class="btn btn-outline-cyan">🧠 Generate AI Semantic Vector Hash</button>
@@ -189,11 +189,11 @@ export function renderSettingsView(container, ctx) {
         <h3 class="card-title">🖋️ Quantum Digital Signature (ML-DSA-65)</h3>
         <span class="badge badge-cyan">NIST FIPS 204</span>
       </div>
-      <p style="font-size:0.86rem;color:var(--text-secondary);margin-top:0;">మీ నోట్స్ లేదా డేటాకు క్వాంటం డిజిటల్ సంతకం చేసి భద్రపరచండి.</p>
-      <textarea id="data-to-sign" class="glass-textarea" rows="3" placeholder="ఇక్కడ మీ నోట్స్ లేదా డేటా రాయండి..."></textarea>
+      <p style="font-size:0.86rem;color:var(--text-secondary);margin-top:0;">Protect and sign your study notes or structured data with quantum digital signatures.</p>
+      <textarea id="data-to-sign" class="glass-textarea" rows="3" placeholder="Enter notes or data to digitally sign..."></textarea>
       <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;">
-        <button type="button" id="qsign-sign-btn" class="btn btn-primary">Sign Data (సంతకం చేయండి)</button>
-        <button type="button" id="qsign-verify-btn" class="btn btn-outline-cyan">Verify Signature (తనిఖీ చేయండి)</button>
+        <button type="button" id="qsign-sign-btn" class="btn btn-primary">Sign Data</button>
+        <button type="button" id="qsign-verify-btn" class="btn btn-outline-cyan">Verify Signature</button>
       </div>
       <p id="sign-status" style="margin-top:10px;font-weight:700;font-size:0.88rem;margin-bottom:0;"></p>
     </div>
@@ -374,7 +374,7 @@ export function renderSettingsView(container, ctx) {
   container.querySelector('#ultra-export-btn')?.addEventListener('click', async () => {
     const text = (container.querySelector('#ultra-note-input')?.value || '').trim();
     if (!text) {
-      actions.toast('దయచేసి ముందుగా ఏదైనా డేటా రాయండి!');
+      actions.toast('Please enter some text first!');
       return;
     }
     try {
@@ -407,7 +407,7 @@ export function renderSettingsView(container, ctx) {
 
       if (ultraOutBox) {
         ultraOutBox.style.display = 'block';
-        ultraOutBox.innerHTML = `✅ <b>World-Class Dual Quantum Vault Ready!</b><br>• <b>ML-DSA-65 (USA):</b> Signed (${sigDilithium.length.toLocaleString()} bytes)<br>• <b>SLH-DSA SPHINCS+ (Germany/Japan):</b> Signed (${sigSphincs.length.toLocaleString()} bytes)<br>• మీ ఫైల్ ఆటోమేటిక్‌గా డౌన్‌లోడ్ అయింది!`;
+        ultraOutBox.innerHTML = `✅ <b>World-Class Dual Quantum Vault Ready!</b><br>• <b>ML-DSA-65 (USA):</b> Signed (${sigDilithium.length.toLocaleString()} bytes)<br>• <b>SLH-DSA SPHINCS+ (Germany/Japan):</b> Signed (${sigSphincs.length.toLocaleString()} bytes)<br>• Your signed vault JSON downloaded automatically!`;
       }
       actions.toast('Triple-Quantum Vault signed & downloaded!');
     } catch (err) {
@@ -418,7 +418,7 @@ export function renderSettingsView(container, ctx) {
   container.querySelector('#ultra-semantic-btn')?.addEventListener('click', async () => {
     const text = (container.querySelector('#ultra-note-input')?.value || '').trim();
     if (!text) {
-      actions.toast('దయచేసి ముందుగా ఏదైనా టెక్స్ట్ రాయండి!');
+      actions.toast('Please enter some text first!');
       return;
     }
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -427,7 +427,7 @@ export function renderSettingsView(container, ctx) {
     const hashHex = Array.from(new Uint8Array(hashBuffer)).slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
     if (ultraOutBox) {
       ultraOutBox.style.display = 'block';
-      ultraOutBox.innerHTML = `🧠 <b>AI Semantic &amp; Quantum Hash Generated:</b><br>• <b>Semantic Vector:</b> [${vectorPreview.join(', ')}]<br>• <b>Zero-Knowledge Proof ID:</b> <code>0x${hashHex}</code><br>• <i>ఈ డేటా బయటి సర్వర్లకు వెళ్ళకుండా మీ బ్రౌజర్‌లోనే ప్రాసెస్ అయింది.</i>`;
+      ultraOutBox.innerHTML = `🧠 <b>AI Semantic &amp; Quantum Hash Generated:</b><br>• <b>Semantic Vector:</b> [${vectorPreview.join(', ')}]<br>• <b>Zero-Knowledge Proof ID:</b> <code>0x${hashHex}</code><br>• <i>Processed 100% locally in your browser without external server transmission.</i>`;
     }
   });
 
@@ -441,7 +441,7 @@ export function renderSettingsView(container, ctx) {
     if (!text) {
       if (signStatusEl) {
         signStatusEl.style.color = 'var(--amber)';
-        signStatusEl.textContent = '⚠️ దయచేసి ముందుగా ఏదైనా టెక్స్ట్ రాయండి.';
+        signStatusEl.textContent = '⚠️ Please enter some text first.';
       }
       return;
     }
@@ -467,7 +467,7 @@ export function renderSettingsView(container, ctx) {
     if (!currentDsaSignature || !quantumSignKeys) {
       if (signStatusEl) {
         signStatusEl.style.color = 'var(--amber)';
-        signStatusEl.textContent = "⚠️ ముందుగా 'Sign Data' బటన్ నొక్కండి.";
+        signStatusEl.textContent = "⚠️ Please click 'Sign Data' first.";
       }
       return;
     }
@@ -478,10 +478,10 @@ export function renderSettingsView(container, ctx) {
       if (signStatusEl) {
         if (isValid) {
           signStatusEl.style.color = 'var(--emerald)';
-          signStatusEl.textContent = '🛡️ Verified: డేటా 100% సురక్షితం, ఎవరూ మార్చలేదు!';
+          signStatusEl.textContent = '🛡️ Verified: Data is 100% authentic and untampered!';
         } else {
           signStatusEl.style.color = 'var(--rose)';
-          signStatusEl.textContent = '❌ Alert: డేటా మార్చబడింది (Tampered)! సంతకం సరిపోలలేదు.';
+          signStatusEl.textContent = '❌ Alert: Data was altered (Tampered)! Signature mismatch.';
         }
       }
     } catch (err) {
